@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rayui_coral">#FFFF6B57</color>
+    <color name="rayui_amber">#FFF6B93B</color>
+    <color name="rayui_teal">#FF14B8A6</color>
+    <color name="rayui_sky">#FF3D9BFF</color>
+    <color name="rayui_cream">#FFF7F8FA</color>
+    <color name="rayui_ink">#FF17191D</color>
+    <color name="rayui_peach">#FFFFE3DC</color>
+</resources>

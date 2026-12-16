@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.RayUI" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/rayui_coral</item>
+        <item name="colorAccent">@color/rayui_teal</item>
+        <item name="android:statusBarColor">@color/rayui_cream</item>
+        <item name="android:navigationBarColor">@color/rayui_cream</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <!-- Shown while the web app loads. -->
+        <item name="android:windowBackground">@drawable/splash</item>
+    </style>
+</resources>

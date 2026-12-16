@@ -1,0 +1,417 @@
+@font-face{font-family:'Inter';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/inter-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Roboto';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/roboto-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Roboto';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/roboto-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Poppins';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/poppins-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Poppins';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/poppins-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Open Sans';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/open-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Open Sans';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/open-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Montserrat';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/montserrat-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Montserrat';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/montserrat-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Lato';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/lato-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Lato';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/lato-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Nunito';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/nunito-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Nunito';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/nunito-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Raleway';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/raleway-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Raleway';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/raleway-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Work Sans';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/work-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Work Sans';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/work-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'DM Sans';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/dm-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'DM Sans';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/dm-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Manrope';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/manrope-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Manrope';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/manrope-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Plus Jakarta Sans';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/plus-jakarta-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Plus Jakarta Sans';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/plus-jakarta-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Outfit';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/outfit-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Outfit';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/outfit-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Sora';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/sora-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Sora';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/sora-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Urbanist';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/urbanist-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Urbanist';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/urbanist-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Lexend';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/lexend-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Lexend';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/lexend-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Figtree';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/figtree-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Figtree';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/figtree-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Source Sans 3';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/source-sans-3-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Source Sans 3';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/source-sans-3-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/ibm-plex-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/ibm-plex-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Noto Sans';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/noto-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Noto Sans';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/noto-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Rubik';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/rubik-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Rubik';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/rubik-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Karla';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/karla-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Karla';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/karla-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Mulish';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/mulish-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Mulish';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/mulish-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Quicksand';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/quicksand-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Quicksand';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/quicksand-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Cabin';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/cabin-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Cabin';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/cabin-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Barlow';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/barlow-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Archivo';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/archivo-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Archivo';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/archivo-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Public Sans';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/public-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Public Sans';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/public-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Red Hat Display';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/red-hat-display-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Red Hat Display';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/red-hat-display-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Libre Franklin';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/libre-franklin-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Libre Franklin';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/libre-franklin-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Josefin Sans';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/josefin-sans-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Josefin Sans';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/josefin-sans-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/space-grotesk-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/space-grotesk-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Hanken Grotesk';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/hanken-grotesk-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Hanken Grotesk';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/hanken-grotesk-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Be Vietnam Pro';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/be-vietnam-pro-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Be Vietnam Pro';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/be-vietnam-pro-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Jost';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/jost-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Jost';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/jost-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Oswald';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/oswald-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Oswald';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/oswald-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Bebas Neue';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/bebas-neue-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Anton';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/anton-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Playfair Display';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/playfair-display-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Playfair Display';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/playfair-display-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Merriweather';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/merriweather-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Merriweather';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/merriweather-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Lora';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/lora-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Lora';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/lora-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'DM Serif Display';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/dm-serif-display-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Cormorant Garamond';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/cormorant-garamond-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Cormorant Garamond';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/cormorant-garamond-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/jetbrains-mono-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Fira Code';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/fira-code-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Fira Code';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/fira-code-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/ibm-plex-mono-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/ibm-plex-mono-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Mono';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/space-mono-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Mono';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/space-mono-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Caveat';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/caveat-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Caveat';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/caveat-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Pacifico';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/pacifico-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Dancing Script';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/dancing-script-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Dancing Script';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/dancing-script-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Noto Sans Malayalam';font-weight:400;font-style:normal;font-display:swap;src:url(fonts/noto-sans-malayalam-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Noto Sans Malayalam';font-weight:400;font-style:normal;font-display:swap;unicode-range:U+0D00-0D7F,U+200C-200D,U+25CC;src:url(fonts/noto-sans-malayalam-malayalam-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Noto Sans Malayalam';font-weight:700;font-style:normal;font-display:swap;src:url(fonts/noto-sans-malayalam-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'Noto Sans Malayalam';font-weight:700;font-style:normal;font-display:swap;unicode-range:U+0D00-0D7F,U+200C-200D,U+25CC;src:url(fonts/noto-sans-malayalam-malayalam-700-normal.woff2) format('woff2')}
+*{box-sizing:border-box}
+:root{
+  color-scheme:light;
+  --bg:#f7f8fa;--surface:#fff;--surface-2:#f1f3f5;--line:#e6e8eb;
+  --text:#17191d;--muted:#5f6670;--soft:#7a808a;--accent:#ff6b57;--teal:#14b8a6;--sky:#3d9bff;--amber:#f6b93b;--mint:#22c55e;--pink:#ff5a8a;
+  --accent-soft:#fff0ed;--danger:#d94b4b;--radius:18px;
+  --safe-bottom:env(safe-area-inset-bottom,0px)
+}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+  font:15px/1.4 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit}
+button{color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hidden{display:none!important}
+.screen{height:100vh;height:100dvh;display:flex;flex-direction:column;min-height:0}
+.primary{background:#17191d!important;color:#fff!important;border:1px solid #17191d!important}
+button:disabled{opacity:.35;cursor:default}
+.eyebrow{font-size:11px;letter-spacing:.12em;font-weight:750;color:var(--muted);margin:0 0 7px}
+.muted{color:var(--muted)}
+.statusDot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#22a06b;margin-right:6px;vertical-align:1px}
+
+/* Projects home */
+.home-screen{background:var(--bg)}
+.homeScroll{flex:1;min-height:0;overflow:auto;padding:calc(22px + env(safe-area-inset-top,0px)) 20px 20px;display:flex;flex-direction:column;gap:30px}
+.homeHeader{display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--text);font-weight:760;font-size:19px;letter-spacing:-.04em}
+.brandMark{width:34px;height:34px;border-radius:11px;background:#17191d;color:#fff;display:grid;place-items:center;font-size:21px;font-weight:850}
+.avatar{width:40px;height:40px;min-height:40px;border-radius:50%;padding:0;overflow:hidden;border:1px solid #e5e7eb;background:#e9effa;color:#315b96;font-weight:750;font-size:16px}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.welcomeBlock{margin-top:2px}
+.welcomeBlock h1{font-size:31px;line-height:1.12;letter-spacing:-.055em;margin:0;font-weight:760}
+.subheading{margin:9px 0 0;color:var(--muted);font-size:15px}
+.newProjectButton{height:56px;min-height:56px;width:100%;border-radius:15px;padding:0 19px;display:flex;align-items:center;justify-content:center;gap:14px;font-size:15px;font-weight:650;letter-spacing:-.01em}
+.newProjectButton .plus{font-size:23px;font-weight:400;line-height:1}
+.projectSection{display:flex;flex-direction:column;gap:13px;min-height:0}
+.sectionHeading{display:flex;align-items:flex-end;justify-content:space-between}
+.sectionHeading h2{font-size:19px;letter-spacing:-.035em;margin:0;font-weight:720}
+.localTag{font-size:11px;color:var(--muted);padding:6px 9px;border:1px solid var(--line);border-radius:30px;background:var(--surface)}
+.localTag .statusDot{width:6px;height:6px}
+#homeList.projectList{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+#homeList li{display:flex;align-items:center;gap:13px;padding:10px;background:var(--surface);border:1px solid var(--line);border-radius:16px;min-width:0;cursor:pointer;transition:border-color .15s}
+#homeList li:active{border-color:#b7c9e5}
+#homeList li.empty{padding:20px;color:var(--muted);font-size:13px;cursor:default;justify-content:center}
+.thumb{width:76px;height:76px;flex:0 0 76px;border-radius:11px;overflow:hidden;background:#edf1f7}
+.thumb svg{width:100%;height:100%;display:block}
+.rowText{flex:1;min-width:0}
+.rowText b{display:block;font-size:14px;font-weight:680;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rowText small{display:block;color:var(--muted);font-size:12px;margin-top:5px}
+button.ghost{border:0;background:transparent;color:var(--muted);padding:8px 5px;min-height:34px;font-size:12px}
+.homeNav{height:68px;flex:0 0 68px;padding:7px 22px calc(7px + var(--safe-bottom));display:flex;align-items:center;justify-content:center;gap:54px;background:rgba(255,255,255,.94);border-top:1px solid var(--line)}
+.navItem{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;padding:4px 10px;min-height:48px;color:var(--muted);font-size:11px;font-weight:560}
+.navItem svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.navItem.selected{color:var(--text)}
+.navItem.selected span:last-child{font-weight:720}
+
+/* Editor header and canvas */
+.editor-screen{background:#f4f5f7}
+.editTop{height:64px;flex:0 0 64px;display:flex;align-items:center;gap:9px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--line);z-index:3}
+.iconButton{width:38px;height:38px;min-height:38px;border:0;border-radius:11px;background:transparent;display:grid;place-items:center;padding:0;color:var(--text)}
+.iconButton:active{background:var(--surface-2)}
+.iconButton svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.backButton{width:34px}
+.title{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+#docName{border:0;background:none;padding:0;min-height:0;text-align:left;font-size:14px;font-weight:720;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#saveStatus{font-size:11px;color:var(--muted)}
+.group{display:flex;align-items:center;gap:2px}
+.topDivider{width:1px;height:23px;background:var(--line);margin:0 4px}
+.playButton{color:var(--text)}
+.shareButton{height:36px;min-height:36px;border:0;border-radius:11px;background:#17191d;color:white;padding:0 11px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650}
+.shareButton svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.canvasWrap{position:relative;flex:1;min-height:0;overflow:hidden;background:#eef0f3}
+#canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;
+  background-color:#eef0f3;background-image:radial-gradient(#d5d9df .85px,transparent .85px);background-size:20px 20px}
+.canvasMeta{position:absolute;top:11px;left:13px;right:13px;display:flex;justify-content:space-between;align-items:center;z-index:1;pointer-events:none}
+.canvasLabel{font-size:11px;font-weight:760;letter-spacing:.12em;color:#7a808a}
+.canvasHint{font-size:11px;color:#7a808a;background:rgba(255,255,255,.75);padding:5px 8px;border-radius:20px}
+.hint{position:absolute;left:50%;top:43px;transform:translateX(-50%);background:rgba(255,255,255,.94);border:1px solid #e2e5e9;color:#68717c;padding:6px 11px;border-radius:20px;font-size:11px;pointer-events:none;max-width:92%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zoomPill{position:absolute;right:12px;bottom:12px;display:flex;align-items:center;gap:9px;background:rgba(255,255,255,.96);border:1px solid #e2e5e9;border-radius:30px;padding:4px 5px 4px 12px;color:#59616c;font-size:11px;box-shadow:0 2px 8px rgba(20,30,45,.04)}
+.zoomDivider{height:17px;width:1px;background:var(--line)}
+.zoomPill button{border:0;background:#f0f2f5;border-radius:20px;padding:5px 10px;min-height:28px;font-size:11px;font-weight:650}
+
+/* Tool dock */
+.dock{height:72px;flex:0 0 72px;display:flex;align-items:center;justify-content:space-around;gap:2px;padding:7px 7px calc(7px + var(--safe-bottom));background:var(--surface);border-top:1px solid var(--line);z-index:4}
+.dock>.toolButton,.shapeWrap>.toolButton{flex:1}
+.toolButton{height:54px;min-height:54px;border:0;border-radius:12px;background:transparent;color:#727984;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px 2px;font-size:11px;font-weight:560}
+.toolButton .ic{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.toolButton.active{background:var(--accent-soft);color:var(--accent)}
+.shapeWrap{position:relative;flex:1;display:flex;min-width:0}
+.finishButton{border:0;border-radius:10px;background:var(--accent);color:#fff;padding:0 12px;min-height:42px}
+.menu{position:absolute;bottom:62px;left:0;z-index:12;display:flex;flex-direction:column;gap:3px;padding:7px;background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(20,30,45,.14);min-width:190px}
+.menu button{min-height:42px;border:0;border-radius:9px;background:white;display:flex;align-items:center;gap:10px;padding:7px 10px;text-align:left;font-size:12px}
+.menu button:active{background:var(--surface-2)}
+.menu .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8}
+.menu.grid{display:grid;grid-template-columns:1fr 1fr;min-width:244px;gap:4px}
+.menu.grid button{justify-content:center;padding:6px 4px;font-size:11px}
+
+/* Bottom sheet */
+.sheet{position:absolute;left:0;right:0;bottom:72px;z-index:5;display:flex;flex-direction:column;max-height:min(52%,470px);min-height:160px;background:var(--surface);border:1px solid var(--line);border-bottom:0;border-radius:20px 20px 0 0;box-shadow:0 -8px 26px rgba(20,30,45,.08)}
+.sheet.closed{display:none}
+.sheetHandle{height:17px;display:grid;place-items:center;flex:0 0 17px}
+.sheetHandle span{width:34px;height:4px;border-radius:8px;background:#d8dce2}
+.sheetHead{height:47px;flex:0 0 47px;display:flex;align-items:center;gap:8px;padding:0 13px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:18px;flex:1;height:100%;align-items:center}
+.tabs button{height:100%;min-height:0;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:0 3px;font-size:13px;font-weight:600}
+.tabs button.active{color:var(--text);border-bottom-color:var(--text)}
+.closeSheet{font-size:23px;color:var(--muted)}
+.sheetBody{flex:1;min-height:0;overflow:auto;padding:9px 15px 13px}
+.sheetFoot{display:flex;gap:6px;padding:9px 12px calc(9px + var(--safe-bottom));border-top:1px solid var(--line)}
+.sheetFoot button{flex:1;min-width:0;min-height:37px;padding:5px 3px;border:1px solid var(--line);border-radius:9px;background:white;font-size:11px}
+.sheetFoot .danger{color:var(--danger)}
+.sheet.layers .sheetFoot{display:none}
+#layers{list-style:none;margin:0;padding:0}
+#layers li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 12px;margin:0 0 6px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:12px}
+#layers li.on{border-color:#9fc2f7;background:#f0f6ff;color:#1e62b9}
+#layers li.empty{color:var(--muted);background:#fafbfc}
+.grip{padding:4px 9px;color:#a1a6ae;font-size:20px;touch-action:none}
+#props h3,#props h4{margin:12px 0 7px;font-size:11px;letter-spacing:.04em;color:#69717c;font-weight:750}
+#props label{display:flex;flex-direction:column;gap:5px;margin-bottom:10px;color:#727984;font-size:11px}
+#props input,#props select,#props textarea,.fld input,#ngonSides{width:100%;min-width:0;border:1px solid #e1e4e8;border-radius:9px;background:#fafbfc;color:var(--text);padding:9px 10px;font-size:12px}
+#props input[type=color]{height:37px;padding:3px}
+#props input[type=range]{padding:0;accent-color:var(--accent)}
+#props input[type=checkbox]{width:auto;margin-right:6px}
+.typeRow{display:flex;align-items:center;gap:10px;padding:6px 0;font-weight:650;font-size:12px}
+.swatch{width:22px;height:22px;border-radius:6px;border:1px solid var(--line)}
+.fillRow{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.fillRow input[type=color]{width:60px}
+.rowBetween{display:flex;justify-content:space-between;align-items:center}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pair label{flex-direction:row!important;align-items:center;gap:7px;margin:0!important}
+.pair label span{width:14px}
+details{margin:9px 0;border:1px solid var(--line);border-radius:11px;padding:2px 10px;background:#fff}
+summary{cursor:pointer;font-weight:650;font-size:12px;padding:10px 0}
+.kf{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;padding:8px;border:1px solid var(--line);border-radius:10px}
+.kf label{margin:0;font-size:11px}
+.kf button{grid-column:1/-1;min-height:34px}
+
+/* Dialogs */
+.modal{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:center;background:rgba(20,25,32,.34);backdrop-filter:blur(3px);padding-top:20px}
+.modalCard{width:100%;max-width:500px;max-height:92%;overflow:auto;display:flex;flex-direction:column;gap:11px;padding:14px 19px calc(20px + var(--safe-bottom));background:var(--surface);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0}
+.modalGrab{width:34px;height:4px;border-radius:8px;background:#d8dce2;align-self:center;margin:0 0 7px}
+.modalCard h2{font-size:22px;letter-spacing:-.04em;margin:0}
+.modalCard p{margin:0 0 3px;font-size:12px}
+.modalCard>button:not(.secondaryButton){min-height:55px;border:1px solid var(--line);border-radius:12px;background:#fff;text-align:left;padding:8px 12px}
+.modalCard>button[data-template]{display:grid;grid-template-columns:34px 1fr 14px;align-items:center;gap:10px}
+.modalCard>button[data-template] b{display:block;font-size:13px}
+.modalCard>button[data-template] small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.templateIcon{width:31px;height:31px;border-radius:9px;background:#f0f3f7;display:grid;place-items:center;color:#596779;font-size:18px}
+.chevron{font-size:22px;color:#9aa1aa}
+.secondaryButton{min-height:43px;border:0;border-radius:10px;background:#f1f3f5;color:#545b65;font-size:12px;font-weight:650}
+.modalCard .modalPrimary{min-height:46px!important;text-align:center!important;justify-content:center}
+.fld{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:12px}
+.btnRow{display:flex;gap:7px}
+.btnRow button{flex:1;min-height:42px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:11px}
+.btnRow .primary{background:#17191d}
+.modalCard textarea{font-family:ui-monospace,Menlo,monospace;font-size:11px;background:#f7f8fa;border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--text);width:100%}
+#exportPreview{width:100%;height:44vh;border:1px solid var(--line);border-radius:10px;background:#fff}
+#ngonSides{font-size:22px;text-align:center}
+
+/* Larger screens keep the same clean visual language */
+@media(min-width:760px){
+  .homeScroll{max-width:720px;width:100%;margin:0 auto;padding:34px 30px;gap:34px}
+  .welcomeBlock h1{font-size:38px}
+  #homeList li{padding:13px}
+  .thumb{width:88px;height:88px;flex-basis:88px}
+  .homeNav{gap:70px}
+  .editTop{padding:0 20px}
+  .canvasWrap{min-height:300px}
+  .dock{justify-content:center;gap:12px}
+  .dock>.toolButton,.shapeWrap{flex:0 1 76px}
+  .sheet{left:auto;right:14px;bottom:86px;width:min(380px,calc(100% - 28px));max-height:65%;border:1px solid var(--line);border-radius:18px}
+}
+@media(max-height:620px){
+  .homeScroll{gap:18px;padding-top:12px}
+  .welcomeBlock h1{font-size:25px}
+  .newProjectButton{height:48px;min-height:48px}
+  .thumb{width:58px;height:58px;flex-basis:58px}
+  .dock{height:62px;flex-basis:62px}
+  .sheet{bottom:62px}
+}
+
+.btnRow button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+
+.screenBar { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+.screenBar.hidden { display:none !important; }
+.chip { border-radius:20px; padding:6px 12px; min-height:34px; font-size:13px; }
+.chip.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+.chip.add { color:var(--accent); }
+.blk { border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px; display:flex; flex-direction:column; gap:8px; }
+.blkRow { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:13px; color:var(--muted); }
+.blkRow select { width:auto; flex:1; min-width:120px; }
+.pal { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 12px; }
+.sw { width:26px; height:26px; min-height:0; padding:0; border-radius:50%; border:2px solid var(--line); }
+
+
+/* In-app design naming dialog */
+.nameModalCard{padding-top:18px}
+.nameModalCard .fld{margin-top:8px;color:var(--text);font-weight:650}
+.nameModalCard .fld input{width:100%;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);padding:0 13px;font:inherit;font-size:15px;outline:none}
+.nameModalCard .fld input:focus{border-color:var(--accent,#ff6b57);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#ff6b57) 14%,transparent)}
+.formError{min-height:16px;color:#c33b43;font-size:12px!important;margin:0!important}
+.nameModalActions{display:grid;grid-template-columns:1fr 1.3fr;gap:9px;margin-top:2px}
+.nameModalActions button{min-height:46px;border-radius:12px;font-size:13px;font-weight:700}
+.nameModalActions .modalPrimary{margin:0}
+@media(min-width:600px){.nameModalCard{align-self:center;border:1px solid var(--line);border-radius:20px;margin:auto;max-width:420px;padding:22px}}
+
+/* Gradient editor */
+.gradientEditor{display:flex;flex-direction:column;gap:11px;margin:10px 0 16px;padding:12px;border:1px solid var(--line,#e4e6eb);border-radius:13px;background:var(--panel,#fff)}
+.gradientPreview{height:34px;border-radius:8px;border:1px solid rgba(0,0,0,.08)}
+.gradientStopsHeading,.gradientPickerTitle{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}
+.gradientStop{display:flex;flex-direction:column;gap:7px;padding:9px;border:1px solid var(--line,#e4e6eb);border-radius:9px;background:var(--surface,#fafafa)}
+.gradientStop strong{font-size:12px}
+.gradientColorRow{display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px;align-items:center}
+.gradientNativeColor{width:42px!important;height:36px;padding:3px!important;border-radius:8px;cursor:pointer}
+.gradientHex{width:100%;min-width:0;font-family:monospace;text-transform:uppercase}
+.gradientToggle{display:flex;align-items:center;gap:5px;font-size:11px}
+.gradientPicker{display:flex;flex-direction:column;gap:10px;padding-top:5px}
+.gradientPaletteRow{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;align-items:center;min-height:112px}
+.hueWheel{width:108px;height:108px;border-radius:50%;background:conic-gradient(#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000);position:relative;cursor:crosshair;border:1px solid rgba(0,0,0,.12)}
+.hueWheel:after{content:"";position:absolute;inset:27px;border-radius:50%;background:var(--panel,#fff);border:1px solid rgba(0,0,0,.08)}
+.shadePalette{height:108px;border-radius:9px;border:1px solid rgba(0,0,0,.12);background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(var(--picker-hue) 100% 50%));cursor:crosshair}
+.gradientQuickColors{display:flex;flex-wrap:wrap;gap:7px}
+.gradientQuickColors .sw{width:21px;height:21px;border:1px solid rgba(0,0,0,.16);border-radius:50%;padding:0}
+.gradientPicker .muted,.gradientStopsHeading .muted{font-size:11px}
+
+/* Scrollable group layers */
+#layers li.layerChild { padding-left: 22px; color: var(--muted, #777); font-size: .92em; }
+.uf-scroll-group::-webkit-scrollbar { display:none; }
+
+.layerActions{display:none;gap:7px;padding:8px 0;position:sticky;top:0;background:var(--panel,#fff);z-index:2}
+.sheet.layers .layerActions{display:flex}
+.layerActions button{flex:1;min-height:36px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:12px}
+.layerChild{padding-left:22px!important}
+.layerActions button.active{border-color:var(--accent,#ff6b57);color:var(--accent,#ff6b57);background:#fff3f1}
+
+/* safe area for the editor header (status bar / camera cutout) */
+.editTop{height:calc(64px + env(safe-area-inset-top,0px));flex:0 0 calc(64px + env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px)}
+.dangerBtn{background:#d92d20!important;color:#fff!important}
+
+/* touch: bigger minimum targets for small controls */
+.chip,.sheetFoot button,.navItem{min-height:44px}
+.iconButton{min-width:44px;min-height:44px}
+.settingsRow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.licenseBox{max-height:42vh;overflow:auto;white-space:pre-wrap;font:11px/1.5 ui-monospace,Menlo,monospace;background:var(--surface-2);border-radius:12px;padding:12px;margin:8px 0}
+.screenTools{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.screenTools button{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+
+.iconGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;max-height:46vh;overflow:auto;margin:8px 0}
+.iconCell{border:1px solid var(--line);border-radius:12px;background:var(--surface);min-height:76px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 2px;color:var(--text)}
+.iconCell svg{width:30px;height:30px}
+.iconCell small{font-size:11px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#iconSearch{width:100%;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+#iconWeights{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+
+/* animation timeline */
+.tlWrap{padding:6px 16px 20px}
+.tlTrack{position:relative;height:64px;background:var(--surface-2);border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none}
+.tlTicks i{position:absolute;top:0;bottom:0;border-left:1px solid var(--line);font-style:normal}
+.tlTicks b{position:absolute;bottom:-18px;left:0;transform:translateX(-30%);font:600 11px/1 system-ui,sans-serif;color:var(--muted)}
+.tlHead{position:absolute;top:-8px;bottom:-8px;width:2px;margin-left:-1px;background:var(--accent);pointer-events:none}
+.tlHead::before{content:"";position:absolute;top:-4px;left:-5px;width:12px;height:12px;border-radius:50%;background:var(--accent)}
+.tlKf{position:absolute;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;padding:0;border:0;background:transparent}
+.tlKf::before{content:"";position:absolute;left:13px;top:13px;width:18px;height:18px;transform:rotate(45deg);background:#fff;border:2px solid var(--accent);border-radius:4px}
+.tlKf.on::before{background:var(--accent)}
+.tlField{display:grid;grid-template-columns:78px 1fr 72px;align-items:center;gap:8px;margin:6px 0}
+.tlField input[type=number]{min-height:40px;width:72px}
+.tlField input:only-of-type{grid-column:2 / span 2}
+.tlRead{margin:2px 0 8px}
+
+/* Prototype connecting sheet, arc tool */
+#flowBody{display:flex;flex-direction:column;gap:11px}
+#flowBody select,#flowBody input[type=number]{min-height:44px}
+.flowGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.flowCard{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:14px;background:#fff;text-align:left;min-height:44px}
+.flowCard b{font-size:13px}
+.flowThumb{display:block;height:150px;background:var(--surface-2);border-radius:10px;overflow:hidden;position:relative}
+.flowThumb svg{position:absolute;inset:0;width:100%;height:100%}
+.dirRow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.dirRow button{min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:12px}
+.dirRow button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.flowLink{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+.flowLink button{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+
+/* layers: long-press to lift and move a layer */
+#layers li{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#layers li.lifting{background:#fff;box-shadow:0 8px 24px rgba(20,24,40,.22);transform:scale(1.02);opacity:.96;z-index:2;position:relative}
+#layers li.dropTarget{box-shadow:inset 0 -3px 0 #ff6b57}
+
+/* top bar: Prototype button */
+.protoButton{height:36px;padding:0 14px;border-radius:18px;border:1px solid #d9dce3;background:#fff;color:#111;font-weight:600;font-size:14px;margin-right:6px;white-space:nowrap}
+.protoButton.active{background:#ff6b57;border-color:#ff6b57;color:#fff}
+
+#layers.fits li{touch-action:none}
+
+/* ---- Colour + home visuals (flat style) ---- */
+.newProjectButton{background:linear-gradient(115deg,#ff6b57 0%,#ff9f1c 100%)!important;color:#fff!important;border:0!important;box-shadow:0 10px 22px -12px rgba(255,107,87,.85)}
+.newProjectButton.pulse{animation:startPulse 1.8s ease-out infinite}
+@keyframes startPulse{0%{box-shadow:0 0 0 0 rgba(255,107,87,.5)}70%{box-shadow:0 0 0 16px rgba(255,107,87,0)}100%{box-shadow:0 0 0 0 rgba(255,107,87,0)}}
+.startWrap{display:flex;flex-direction:column;gap:16px}
+.startHint{position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;background:#fff7e6;border:1.5px dashed var(--amber);color:var(--text);font-size:13px;line-height:1.35}
+.startHint b{display:block;font-size:14px;font-weight:720}
+.startHint .finger{width:40px;height:40px;flex:0 0 40px;animation:tapHand 1.4s ease-in-out infinite}
+.startHint::after{content:"";position:absolute;left:50%;bottom:-8px;width:14px;height:14px;margin-left:-7px;background:#fff7e6;border-right:1.5px dashed var(--amber);border-bottom:1.5px dashed var(--amber);transform:rotate(45deg)}
+.startHint.hidden{display:none!important}
+@keyframes tapHand{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
+.heroArt{margin-top:16px;border-radius:22px;overflow:hidden;box-shadow:0 6px 18px -12px rgba(20,30,45,.35)}
+.heroArt svg{display:block;width:100%;height:auto}
+[data-template="mobile"] .templateIcon{background:#ffe3dc;color:#e5483a}
+[data-template="tablet"] .templateIcon{background:#dcefff;color:#2f7fe0}
+[data-template="pc"] .templateIcon{background:#d7f5f1;color:#0f9488}
+[data-template="import"] .templateIcon{background:#fdf0cf;color:#b97d06}
+[data-template="blank"] .templateIcon{background:#f1e9ff;color:#7b61ff}
+#homeList li:nth-child(4n+1){border-left:5px solid #ff6b57}
+#homeList li:nth-child(4n+2){border-left:5px solid #14b8a6}
+#homeList li:nth-child(4n+3){border-left:5px solid #3d9bff}
+#homeList li:nth-child(4n){border-left:5px solid #f6b93b}
+@media (prefers-reduced-motion:reduce){.newProjectButton.pulse,.startHint .finger{animation:none}}

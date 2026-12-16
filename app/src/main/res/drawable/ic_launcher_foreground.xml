@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Flat phone with three colour blocks, on a coral background -->
+    <path android:fillColor="#FF17191D" android:pathData="M36,20h36a6,6 0,0 1,6,6v56a6,6 0,0 1,-6,6h-36a6,6 0,0 1,-6,-6v-56a6,6 0,0 1,6,-6z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M40,30h28v48h-28z" />
+    <path android:fillColor="#FFFF6B57" android:pathData="M44,38h20v5h-20z" />
+    <path android:fillColor="#FF14B8A6" android:pathData="M44,50h20v12h-20z" />
+    <path android:fillColor="#FF22C55E" android:pathData="M44,68h20v5h-20z" />
+</vector>
