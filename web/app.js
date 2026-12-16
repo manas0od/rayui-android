@@ -4283,6 +4283,12 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
 
   // ---------- start ----------
   render();
+  // Tap the grab handle to collapse the bottom sheet, tap again to open it.
+  document.getElementById("sheet").addEventListener("click", (e) => {
+    if (!e.target.closest(".sheetHandle")) return;
+    const sh = document.getElementById("sheet");
+    sh.dataset.mini = sh.dataset.mini === "1" ? "0" : "1";
+  });
   (async function init() {
     try {
       await rebuildMeta();

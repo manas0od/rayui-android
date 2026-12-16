@@ -415,3 +415,22 @@ summary{cursor:pointer;font-weight:650;font-size:12px;padding:10px 0}
 #homeList li:nth-child(4n+3){border-left:5px solid #3d9bff}
 #homeList li:nth-child(4n){border-left:5px solid #f6b93b}
 @media (prefers-reduced-motion:reduce){.newProjectButton.pulse,.startHint .finger{animation:none}}
+
+/* ---- Bottom sheet: more room for the canvas ---- */
+.sheet{max-height:min(40%,340px)}
+.sheet.layers{max-height:min(34%,260px)}
+.sheet .sheetHandle{height:24px;flex:0 0 24px;cursor:pointer}
+.sheet .sheetHandle span{width:44px}
+.sheet[data-mini="1"]{max-height:none;min-height:0}
+.sheet[data-mini="1"] .sheetBody,.sheet[data-mini="1"] .sheetFoot{display:none}
+.sheet[data-mini="1"] .sheetHead{border-bottom:0}
+.screenBar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-bottom:6px;padding-bottom:2px}
+.screenBar::-webkit-scrollbar{display:none}
+.screenBar .chip{flex:0 0 auto;min-height:32px;padding:5px 11px}
+.layerActions{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px;padding:4px 0 6px}
+.layerActions::-webkit-scrollbar{display:none}
+.layerActions button{flex:0 0 auto;min-height:32px;padding:0 12px}
+#layers li{padding:7px 10px;margin:0 0 5px;font-size:12px}
+.sheet.layers .sheetBody{padding-top:6px}
+.screenBar{align-items:center;height:auto}
+.screenBar>*{flex:0 0 auto;align-self:center;height:auto;min-height:32px;margin:0}
