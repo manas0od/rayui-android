@@ -802,6 +802,13 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     };
   }
   const EASE_FN = { linear: (u) => u, ease: bezier(.25, .1, .25, 1), "ease-in": bezier(.42, 0, 1, 1), "ease-out": bezier(0, 0, .58, 1), "ease-in-out": bezier(.42, 0, .58, 1) };
+  // Easing for one segment: "hold" = frame by frame (jump at the next key), "cubic-bezier(...)" = a curve from the graph editor.
+  function easeOf(name) {
+    if (name === "hold") return (u) => (u >= 1 ? 1 : 0);
+    const cb = /^cubic-bezier\(([^)]+)\)$/.exec(name || "");
+    if (cb) { const v = cb[1].split(",").map(Number); return bezier(v[0], v[1], v[2], v[3]); }
+    return EASE_FN[name] || EASE_FN.linear;
+  }
   // Pose at time t: each segment between two keyframes is eased on its own, exactly like the CSS animation does.
   function poseAt(m, t) {
     const fr = [...m.frames].sort((a, b) => a.t - b.t), last = fr[fr.length - 1];
@@ -810,7 +817,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     for (let i = 0; i < fr.length - 1; i++) {
       const a = fr[i], b = fr[i + 1];
       if (t >= a.t && t <= b.t) {
-        const span = b.t - a.t, e = (EASE_FN[m.ease] || EASE_FN.linear)(span > 0 ? (t - a.t) / span : 1), L = (k) => a[k] + (b[k] - a[k]) * e;
+        const span = b.t - a.t, e = easeOf(a.ease || m.ease)(span > 0 ? (t - a.t) / span : 1), L = (k) => a[k] + (b[k] - a[k]) * e;
         return { t, dx: L("dx"), dy: L("dy"), rot: L("rot"), scale: L("scale"), op: L("op") };
       }
     }
@@ -843,7 +850,11 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   function motionCSS(objs) {
     return objs.filter((o) => o.motion && o.motion.frames && o.motion.frames.length >= 2).map((o) => {
       const m = o.motion;
-      const steps = m.frames.map((f) => `${Math.round(clamp(f.t / m.dur, 0, 1) * 1000) / 10}%{transform:translate(${f.dx}px,${f.dy}px) rotate(${f.rot}deg) scale(${f.scale / 100});opacity:${f.op / 100}}`).join("");
+      const cssEase = (n) => (n === "hold" ? "step-end" : /^cubic-bezier\(/.test(n || "") ? n : "");
+      const steps = m.frames.map((f, i) => {
+        const ez = i < m.frames.length - 1 ? cssEase(f.ease) : "";
+        return `${Math.round(clamp(f.t / m.dur, 0, 1) * 1000) / 10}%{transform:translate(${f.dx}px,${f.dy}px) rotate(${f.rot}deg) scale(${f.scale / 100});opacity:${f.op / 100}${ez ? `;animation-timing-function:${ez}` : ""}}`;
+      }).join("");
       return `@keyframes uf-k${o.id}{${steps}}`;
     }).join("\n    ");
   }
@@ -1851,6 +1862,12 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     document.getElementById("shapeMenu").classList.toggle("hidden", !state.menuOpen);
     document.getElementById("elMenu").classList.toggle("hidden", !state.elMenu);
     document.getElementById("elBtn").classList.toggle("active", state.elMenu);
+    [["shapeMenu", "shapeBtn", state.menuOpen], ["elMenu", "elBtn", state.elMenu]].forEach(([mid, bid, open]) => {
+      if (!open) return;
+      const m = document.getElementById(mid), b = document.getElementById(bid);
+      const left = Math.max(8, Math.min(b.getBoundingClientRect().left, window.innerWidth - m.offsetWidth - 8));
+      m.style.left = left + "px";
+    });
     document.getElementById("shapeBtn").classList.toggle("active", ["rect", "ellipse", "arc", "poly", "ngon"].includes(state.tool));
     const fb = document.querySelector('[data-action="finish"]');
     fb.disabled = !state.draft;
@@ -2997,7 +3014,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
 
   function tagNode(html, o) {
     const attrs = ` id="e${o.id}"` + (o.startHidden ? ` class="uf-h"` : "") + (o.name ? ` data-nm="${esc(o.name)}"` : "") +
-      (hasMotion(o) && o.motion.start === "block" ? ` data-play="${motionRunCSS(o)}" data-dur="${o.motion.loop ? 0 : o.motion.dur + (o.motion.delay || 0)}"` : "") +
+      (hasMotion(o) ? ` data-play="${motionRunCSS(o)}" data-dur="${o.motion.loop ? 0 : o.motion.dur + (o.motion.delay || 0)}"` : "") +
       (o.triggers && o.triggers.length ? ` data-tr="${esc(JSON.stringify(o.triggers))}"` : "");
     return html.replace(/^<([a-zA-Z][a-zA-Z0-9-]*)/, (m, t) => `<${t}${attrs}`);
   }
@@ -4310,4 +4327,11 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
       flash("Storage unavailable: autosave is off.");
     }
   })();
+  // Helpers the Animate workspace (animate.js) uses. Nothing else depends on this.
+  window.RayApi = {
+    state, render, drawWorld, getSel, pushHistory, flash, scheduleSave, nodeOf, poseAt, applyPose,
+    hasMotion, NEUTRAL, snapT, esc, labelOf, FLOW_DEFAULT, ACTS, rebuildPreview, easeOf, EASE_FN,
+    exportHTML: () => { exportHTML(); return exportHtml; },
+    setSel: (id) => { state.selectedId = id; state.selectedIds = id == null ? [] : [id]; render(); },
+  };
 })();
