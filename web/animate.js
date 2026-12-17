@@ -70,7 +70,8 @@
   const screenName = () => { const s = screenList().find((x) => x.id === S.activeScreen); return s ? s.name : ""; };
   function ensureMotion(o) {
     if (!R.hasMotion(o)) {
-      o.motion = { dur: 2, loop: false, ease: "ease-in-out", start: "load", fps: 12, frames: [R.NEUTRAL(0), R.NEUTRAL(2)] };
+      const end = R.NEUTRAL(2); end.auto = true; // placeholder: follows the newest position until you move it
+      o.motion = { dur: 2, loop: false, ease: "ease-in-out", start: "load", fps: 12, frames: [R.NEUTRAL(0), end] };
     }
     return o.motion;
   }
@@ -180,6 +181,68 @@
   }
 
   // ---------- keyframes ----------
+  // Sets the key at time t. The last key is a placeholder (auto) that keeps the newest position, so the
+  // element stays where the last movement left it. Moving the element later replaces it.
+  function setKeyAt(o, t, v) {
+    const m = o.motion, fps = fpsOf(o);
+    t = clamp(Math.round(t * fps) / fps, 0, m.dur);
+    const same = (f) => Math.abs(f.t - t) < 1e-6;
+    let idx = m.frames.findIndex(same);
+    if (idx < 0) {
+      m.frames.push({ t, dx: v.dx, dy: v.dy, rot: v.rot, scale: v.scale, op: v.op });
+      m.frames.sort((a, b) => a.t - b.t);
+      idx = m.frames.findIndex(same);
+      if (A.frameMode) {
+        m.frames[idx].ease = "hold";
+        if (idx > 0) m.frames[idx - 1].ease = "hold";
+      }
+    } else {
+      Object.assign(m.frames[idx], { dx: v.dx, dy: v.dy, rot: v.rot, scale: v.scale, op: v.op });
+    }
+    const end = m.frames[m.frames.length - 1];
+    if (end.auto) {
+      if (end.t > t + 1e-6) { end.dx = v.dx; end.dy = v.dy; }
+      else if (same(end)) delete end.auto;
+    }
+    return idx;
+  }
+  // A move on the canvas while the panel is open becomes a key at the playhead, like Figma and CapCut.
+  // The element is put back at its base spot; only the key holds the movement.
+  let canvasSnap = null;
+  function snapPositions() {
+    if (!A.open || A.playing) return null;
+    const map = new Map();
+    animated().forEach((o) => map.set(o.id, { x: o.x, y: o.y }));
+    return map.size ? map : null;
+  }
+  function autoKeyFromDrag(snap) {
+    if (!A.open) return;
+    const fps = (o) => fpsOf(o);
+    let made = null;
+    animated().forEach((o) => {
+      const s = snap.get(o.id);
+      if (!s) return;
+      const dx = o.x - s.x, dy = o.y - s.y;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      o.x = s.x; o.y = s.y;
+      const m = o.motion;
+      const t = clamp(Math.round(A.t * fps(o)) / fps(o), 0, m.dur);
+      const pose = R.poseAt(m, t);
+      const idx = setKeyAt(o, t, { dx: Math.round(pose.dx + dx), dy: Math.round(pose.dy + dy), rot: pose.rot, scale: pose.scale, op: pose.op });
+      made = { oid: o.id, idx };
+    });
+    if (made) { A.kf = made; touch(); draw(); }
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (!A.open || !e.target.closest || !e.target.closest("#canvas")) return;
+    canvasSnap = snapPositions();
+  }, true);
+  document.addEventListener("pointerup", () => {
+    const snap = canvasSnap;
+    canvasSnap = null;
+    if (snap) setTimeout(() => autoKeyFromDrag(snap), 0); // after the app has finished its own drag
+  }, true);
+
   function addKey() {
     const o = selObj();
     if (!o) return flash("Select an element first.");
@@ -192,15 +255,8 @@
     R.pushHistory();
     if (t > m.dur) { m.dur = t; m.frames[m.frames.length - 1].t = t; }
     const pose = R.poseAt(m, t);
-    const f = { t, dx: Math.round(pose.dx), dy: Math.round(pose.dy), rot: Math.round(pose.rot), scale: Math.round(pose.scale), op: Math.round(pose.op) };
-    if (A.frameMode) {
-      f.ease = "hold";
-      const prev = m.frames.filter((q) => q.t < t).pop();
-      if (prev) prev.ease = "hold";
-    }
-    m.frames.push(f);
-    m.frames.sort((a, b) => a.t - b.t);
-    A.kf = { oid: o.id, idx: m.frames.indexOf(f) };
+    const idx = setKeyAt(o, t, { dx: Math.round(pose.dx), dy: Math.round(pose.dy), rot: Math.round(pose.rot), scale: Math.round(pose.scale), op: Math.round(pose.op) });
+    A.kf = { oid: o.id, idx };
     touch();
     draw();
   }
@@ -222,6 +278,7 @@
     if (!o || !R.hasMotion(o)) return;
     const m = o.motion, i = A.kf.idx, f = m.frames[i];
     R.pushHistory();
+    delete f.auto;
     if (field === "ease") {
       if (i < m.frames.length - 1) f.ease = raw;
     } else if (field === "t") {
@@ -354,12 +411,14 @@
     let h = chipRow();
     h += '<div class="apTools">';
     if (o && !R.hasMotion(o)) h += `<button class="on" data-ap="create">+ Animate ${esc(nameOf(o))}</button>`;
-    h += `<button data-ap="addkey"${o && R.hasMotion(o) ? "" : " disabled"}>+ Key at playhead</button>`;
+    else if (o) h += `<button class="on" data-ap="addkey">◆ Add key here</button>`;
     h += `<button data-ap="stepback">◀ Frame</button><button data-ap="stepfwd">Frame ▶</button>`;
     h += `<button data-ap="frametoggle" class="${A.frameMode ? "on" : ""}">Frame by frame: ${A.frameMode ? "on" : "off"}</button>`;
     h += '<button data-ap="zoomout">−</button><button data-ap="zoomin">+</button></div>';
     if (!animated().length) {
-      h += '<p class="apHint">No animations yet. Select an element and tap “+ Animate”. Then drag the playhead and add keys.</p>';
+      h += '<p class="apHint">1. Select an element. 2. Tap “+ Animate”. A key at 0 s is added for you.</p>';
+    } else {
+      h += '<p class="apHint">Move the playhead to a time, then drag the element on the canvas. A key is added for you.</p>';
     }
     h += `<div class="apTlWrap" id="apTlWrap"><div class="apTlInner" style="width:${W + 86}px">`;
     h += `<div class="apRuler" style="width:${W}px" data-ap="ruler">${rulerInner(L, pps)}</div>`;

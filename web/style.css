@@ -441,7 +441,8 @@ summary{cursor:pointer;font-weight:650;font-size:12px;padding:10px 0}
 .dock{justify-content:flex-start;gap:2px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding-left:6px;padding-right:6px}
 .dock::-webkit-scrollbar{display:none}
 .dock>.toolButton,.shapeWrap{flex:0 0 74px;width:74px;scroll-snap-align:start}
-.dock>.toolButton,.shapeWrap>.toolButton{flex:none;width:100%}
+.shapeWrap>.toolButton{flex:none;width:100%}
+.dock>.toolButton{flex:0 0 74px;width:74px}
 .dock .toolButton span{white-space:nowrap}
 .shapeWrap .menu{position:fixed;bottom:calc(var(--dockH) + 8px);left:8px}
 .dock .finishButton{flex:0 0 auto}
