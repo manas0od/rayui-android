@@ -787,6 +787,41 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   // ---------- animation timeline ----------
   const tl = { id: null, t: 0, sel: 0 };
   const NEUTRAL = (t) => ({ t, dx: 0, dy: 0, rot: 0, scale: 100, op: 100 });
+  // Keyframes hold the element's real values: x, y, w, h, rot and op (opacity %). Older keyframes stored
+  // offsets from the base position; they are converted when read.
+  // A solid colour (not a gradient) and a rectangle's corner radius can be animated too.
+  const solidOf = (o) => (!o.grad && /^#[0-9a-f]{6}$/i.test(o.fill || "") ? o.fill : null);
+  const absOf = (o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot || 0, op: 100, fill: solidOf(o), rx: o.type === "rect" ? (o.rx || 0) : undefined });
+  const lerpHex = (c1, c2, e) => { const p = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); const A1 = p(c1), B1 = p(c2); return "#" + A1.map((v, i) => Math.round(v + (B1[i] - v) * e).toString(16).padStart(2, "0")).join(""); };
+  const frameAbs = (o, f) => {
+    if (f.x !== undefined) return f;
+    const k = (f.scale ?? 100) / 100;
+    return { t: f.t, ease: f.ease, x: o.x + (f.dx || 0), y: o.y + (f.dy || 0), w: o.w * k, h: o.h * k, rot: (o.rot || 0) + (f.rot || 0), op: f.op ?? 100, fill: undefined, rx: undefined };
+  };
+  // The element's real values at time t (t already adjusted for delay and looping).
+  function absAt(o, t) {
+    const m = o.motion;
+    const fr = (m && m.frames || []).map((f) => frameAbs(o, f)).sort((p, q) => p.t - q.t);
+    if (!fr.length) return absOf(o);
+    const keep = (q) => ({ x: q.x, y: q.y, w: q.w, h: q.h, rot: q.rot, op: q.op, fill: q.fill, rx: q.rx });
+    if (t <= fr[0].t) return keep(fr[0]);
+    const last = fr[fr.length - 1];
+    if (t >= last.t) return keep(last);
+    for (let i = 0; i < fr.length - 1; i++) {
+      const p = fr[i], q = fr[i + 1];
+      if (t >= p.t && t <= q.t) {
+        const span = q.t - p.t, e = easeOf(p.ease || m.ease)(span > 0 ? (t - p.t) / span : 1), L = (k) => p[k] + (q[k] - p[k]) * e;
+        const colour = typeof p.fill === "string" && typeof q.fill === "string" ? lerpHex(p.fill, q.fill, e) : p.fill;
+        return { x: L("x"), y: L("y"), w: L("w"), h: L("h"), rot: L("rot"), op: L("op"), fill: colour, rx: p.rx != null && q.rx != null ? L("rx") : p.rx };
+      }
+    }
+    return absOf(o);
+  }
+  // Turns real values into what the canvas needs: move the centre, scale each side, turn relative to the base.
+  function poseFromAbs(o, a) {
+    return { dx: (a.x + a.w / 2) - (o.x + o.w / 2), dy: (a.y + a.h / 2) - (o.y + o.h / 2), rot: (a.rot || 0) - (o.rot || 0), sx: a.w / (o.w || 1), sy: a.h / (o.h || 1), op: a.op, fill: a.fill, rx: a.rx };
+  }
+  const poseFor = (o, t) => poseFromAbs(o, absAt(o, t));
   const snapT = (m, t) => Math.round(Math.round(clamp(t, 0, m.dur) * (m.fps || 12)) / (m.fps || 12) * 1000) / 1000;
   function bezier(x1, y1, x2, y2) {
     return (u) => {
@@ -802,6 +837,13 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     };
   }
   const EASE_FN = { linear: (u) => u, ease: bezier(.25, .1, .25, 1), "ease-in": bezier(.42, 0, 1, 1), "ease-out": bezier(0, 0, .58, 1), "ease-in-out": bezier(.42, 0, .58, 1) };
+  // Easing for one segment: "hold" = frame by frame (jump at the next key), "cubic-bezier(...)" = a curve from the graph editor.
+  function easeOf(name) {
+    if (name === "hold") return (u) => (u >= 1 ? 1 : 0);
+    const cb = /^cubic-bezier\(([^)]+)\)$/.exec(name || "");
+    if (cb) { const v = cb[1].split(",").map(Number); return bezier(v[0], v[1], v[2], v[3]); }
+    return EASE_FN[name] || EASE_FN.linear;
+  }
   // Pose at time t: each segment between two keyframes is eased on its own, exactly like the CSS animation does.
   function poseAt(m, t) {
     const fr = [...m.frames].sort((a, b) => a.t - b.t), last = fr[fr.length - 1];
@@ -810,7 +852,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     for (let i = 0; i < fr.length - 1; i++) {
       const a = fr[i], b = fr[i + 1];
       if (t >= a.t && t <= b.t) {
-        const span = b.t - a.t, e = (EASE_FN[m.ease] || EASE_FN.linear)(span > 0 ? (t - a.t) / span : 1), L = (k) => a[k] + (b[k] - a[k]) * e;
+        const span = b.t - a.t, e = easeOf(a.ease || m.ease)(span > 0 ? (t - a.t) / span : 1), L = (k) => a[k] + (b[k] - a[k]) * e;
         return { t, dx: L("dx"), dy: L("dy"), rot: L("rot"), scale: L("scale"), op: L("op") };
       }
     }
@@ -818,18 +860,23 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   }
   function applyPose(node, p) {
     node.style.transformBox = "fill-box"; node.style.transformOrigin = "center";
-    node.style.transform = `translate(${p.dx}px,${p.dy}px) rotate(${p.rot}deg) scale(${p.scale / 100})`;
+    const sx = p.sx != null ? p.sx : (p.scale ?? 100) / 100, sy = p.sy != null ? p.sy : sx;
+    node.style.transform = `translate(${p.dx}px,${p.dy}px) rotate(${p.rot}deg) scale(${sx},${sy})`;
     node.style.opacity = String(p.op / 100);
+    if (p.fill) [node, ...node.querySelectorAll("[fill]")].forEach((el) => {
+      const f = el.getAttribute && el.getAttribute("fill");
+      if (f && f !== "none" && f !== "transparent" && !/url\(/.test(f)) el.style.fill = p.fill;
+    });
+    if (p.rx != null) [node, ...node.querySelectorAll("rect")].forEach((r) => { if (r.tagName && r.tagName.toLowerCase() === "rect") r.style.rx = p.rx + "px"; });
   }
   const nodeOf = (id) => world.querySelector(`[data-id="${id}"]`);
   // While the timeline section is open, the selected element shows its pose at the playhead (display only, never saved).
   function applyLivePose(o) {
     if (!hasMotion(o) || !openSec.mo || state.preview) return;
-    const node = nodeOf(o.id); if (node) applyPose(node, poseAt(o.motion, tl.t));
+    const node = nodeOf(o.id); if (node) applyPose(node, poseFor(o, tl.t));
   }
-  function tlNormalize(m) { // first keyframe at 0, last at the end, so the timeline always spans the full length
+  function tlNormalize(m) { // keep keyframes where the user put them: only sort them and fill in defaults
     m.frames.sort((a, b) => a.t - b.t);
-    m.frames[0].t = 0; m.frames[m.frames.length - 1].t = m.dur;
     if (!m.fps) m.fps = 12;
   }
   function playAnim(id) { // used by Play-mode blocks and the editor preview; returns how long it runs (ms, 0 = endless)
@@ -838,21 +885,39 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     node.style.transformBox = "fill-box"; node.style.transformOrigin = "center"; node.style.transform = ""; node.style.opacity = "";
     node.style.animation = "none"; void node.getBoundingClientRect();
     node.style.animation = motionRunCSS(o);
-    return o.motion.loop ? 0 : (o.motion.dur + (o.motion.delay || 0)) * 1000;
+    return playsForever(o.motion) ? 0 : (o.motion.dur + (o.motion.delay || 0)) * 1000;
   }
   function motionCSS(objs) {
-    return objs.filter((o) => o.motion && o.motion.frames && o.motion.frames.length >= 2).map((o) => {
+    return objs.filter((o) => o.motion && o.motion.frames && o.motion.frames.length >= 1).map((o) => {
       const m = o.motion;
-      const steps = m.frames.map((f) => `${Math.round(clamp(f.t / m.dur, 0, 1) * 1000) / 10}%{transform:translate(${f.dx}px,${f.dy}px) rotate(${f.rot}deg) scale(${f.scale / 100});opacity:${f.op / 100}}`).join("");
+      const cssEase = (n) => (n === "hold" ? "step-end" : /^cubic-bezier\(/.test(n || "") ? n : "");
+      const pose = (f) => {
+        const p = poseFromAbs(o, frameAbs(o, f));
+        return `transform:translate(${p.dx}px,${p.dy}px) rotate(${p.rot}deg) scale(${p.sx},${p.sy});opacity:${p.op / 100}` +
+          (p.fill ? `;background-color:${p.fill}` : "") + (p.rx != null ? `;border-radius:${p.rx}px` : "");
+      };
+      const frames = m.frames.slice().sort((a, b) => a.t - b.t);
+      const first = frames[0], last = frames[frames.length - 1];
+      // Hold the first pose before the first key and the last pose after the last key. Without the 0% and 100%
+      // stops, the browser animates back to the untransformed element after the last key.
+      let steps = "";
+      if (first.t > 0) steps += `0%{${pose(first)}}`;
+      steps += frames.map((f, i) => {
+        const ez = i < frames.length - 1 ? cssEase(f.ease) : "";
+        return `${Math.round(clamp(f.t / m.dur, 0, 1) * 1000) / 10}%{${pose(f)}${ez ? `;animation-timing-function:${ez}` : ""}}`;
+      }).join("");
+      if (last.t < m.dur) steps += `100%{${pose(last)}}`;
       return `@keyframes uf-k${o.id}{${steps}}`;
     }).join("\n    ");
   }
 
-  const motionRunCSS = (o) => `uf-k${o.id} ${o.motion.dur}s ${o.motion.ease} ${o.motion.delay || 0}s ${o.motion.loop ? "infinite" : "1"} both`;
-  const hasMotion = (o) => !!(o && o.motion && o.motion.frames && o.motion.frames.length >= 2);
+  const playsForever = (m) => (m.mode ? m.mode !== "once" : !!m.loop);
+  const iterOf = (m) => (!playsForever(m) ? "1" : m.mode === "pingpong" ? "infinite alternate" : "infinite");
+  const motionRunCSS = (o) => `uf-k${o.id} ${o.motion.dur}s ${o.motion.ease} ${o.motion.delay || 0}s ${iterOf(o.motion)} both`;
+  const hasMotion = (o) => !!(o && o.motion && o.motion.frames && o.motion.frames.length >= 1);
   function animCSS(o) {
     const mo = o.motion;
-    if (mo && mo.frames && mo.frames.length >= 2) {
+    if (mo && mo.frames && mo.frames.length >= 1) {
       // "block" animations wait on their first pose until a Play-animation block runs them
       return `animation:${motionRunCSS(o)};${mo.start === "block" ? "animation-play-state:paused;" : ""}`;
     }
@@ -1336,6 +1401,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     return "";
   }
 
+  const RayHooks = {};
   function selectionSVG(o, k) {
     let s = selectionInner(o, k);
     const b = bbox(o), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -1348,7 +1414,10 @@ Exports that use these fonts link them from Google Fonts at view time.`;
       const sc = state.screens.find((x) => x.id === String(links[0].target));
       s += `<text x="${b.x}" y="${b.y + b.h + 22 * k}" font-size="${12 * k}" font-weight="700" fill="${ACCENT}" pointer-events="none">→ ${esc(sc ? sc.name : "no screen")}${links.length > 1 ? ` +${links.length - 1}` : ""}</text>`;
     }
-    return o.rot ? `<g transform="rotate(${o.rot} ${cx} ${cy})">${s}</g>` : s;
+    if (o.rot) s = `<g transform="rotate(${o.rot} ${cx} ${cy})">${s}</g>`;
+    // The Animate panel moves this wrapper so the handles follow the element's animated pose at the playhead.
+    const off = RayHooks.selOffset ? RayHooks.selOffset(o) : "";
+    return `<g data-selpose="${o.id}"${off ? ` transform="${off}"` : ""}>${s}</g>`;
   }
 
   function selectionInner(o, k) {
@@ -1851,6 +1920,12 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     document.getElementById("shapeMenu").classList.toggle("hidden", !state.menuOpen);
     document.getElementById("elMenu").classList.toggle("hidden", !state.elMenu);
     document.getElementById("elBtn").classList.toggle("active", state.elMenu);
+    [["shapeMenu", "shapeBtn", state.menuOpen], ["elMenu", "elBtn", state.elMenu]].forEach(([mid, bid, open]) => {
+      if (!open) return;
+      const m = document.getElementById(mid), b = document.getElementById(bid);
+      const left = Math.max(8, Math.min(b.getBoundingClientRect().left, window.innerWidth - m.offsetWidth - 8));
+      m.style.left = left + "px";
+    });
     document.getElementById("shapeBtn").classList.toggle("active", ["rect", "ellipse", "arc", "poly", "ngon"].includes(state.tool));
     const fb = document.querySelector('[data-action="finish"]');
     fb.disabled = !state.draft;
@@ -2903,6 +2978,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   const exportMsg = document.getElementById("exportMsg");
 
   function showExport(html) {
+    exportName = "index.html"; exportMime = "text/html";
     exportHtml = html;
     const big = html.length > 1500000;
     exportCode.value = big ? "This export is large because it embeds 3D model data (" + (html.length / 1048576).toFixed(1) + " MB). Use Download instead of copying." : html;
@@ -2939,9 +3015,17 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     exportCode.classList.add("hidden");
   }
 
+  let exportName = "index.html", exportMime = "text/html";
   async function downloadExport() {
     if (!(await uiDialog({ title: "Download file", message: "Downloads crash Acode's built-in browser. Only continue if you opened this page in Chrome.", confirmText: "Continue" }))) return;
-    download("index.html", exportHtml, "text/html");
+    download(exportName, exportHtml, exportMime);
+  }
+  // Shows a text export (CSS, JSON) in the export dialog, with its own file name.
+  function showText(title, text, name, mime) {
+    showExport(text);
+    exportName = name; exportMime = mime;
+    exportHtml = text;
+    exportMsg.textContent = title + " Copy it, or tap Download to save " + name + ".";
   }
 
   function exportNode(o, ox, oy) {
@@ -2997,7 +3081,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
 
   function tagNode(html, o) {
     const attrs = ` id="e${o.id}"` + (o.startHidden ? ` class="uf-h"` : "") + (o.name ? ` data-nm="${esc(o.name)}"` : "") +
-      (hasMotion(o) && o.motion.start === "block" ? ` data-play="${motionRunCSS(o)}" data-dur="${o.motion.loop ? 0 : o.motion.dur + (o.motion.delay || 0)}"` : "") +
+      (hasMotion(o) ? ` data-play="${motionRunCSS(o)}" data-dur="${playsForever(o.motion) ? 0 : o.motion.dur + (o.motion.delay || 0)}"` : "") +
       (o.triggers && o.triggers.length ? ` data-tr="${esc(JSON.stringify(o.triggers))}"` : "");
     return html.replace(/^<([a-zA-Z][a-zA-Z0-9-]*)/, (m, t) => `<${t}${attrs}`);
   }
@@ -3343,8 +3427,8 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
       if (near >= 0) { tl.sel = near; renderProps(); return; }
       if (tl.t <= 0 || tl.t >= m.dur) { flash("Move the playhead between the start and the end first."); return; }
       pushHistory();
-      const pose = poseAt(m, tl.t);
-      m.frames.push({ t: tl.t, dx: Math.round(pose.dx), dy: Math.round(pose.dy), rot: Math.round(pose.rot), scale: Math.round(pose.scale), op: Math.round(pose.op) });
+      const v = absAt(o, tl.t);
+      m.frames.push({ t: tl.t, x: v.x, y: v.y, w: v.w, h: v.h, rot: v.rot, op: v.op });
       m.frames.sort((a, b) => a.t - b.t);
       tl.sel = m.frames.findIndex((f) => f.t === tl.t);
       render();
@@ -4283,6 +4367,12 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
 
   // ---------- start ----------
   render();
+  // Tap the grab handle to collapse the bottom sheet, tap again to open it.
+  document.getElementById("sheet").addEventListener("click", (e) => {
+    if (!e.target.closest(".sheetHandle")) return;
+    const sh = document.getElementById("sheet");
+    sh.dataset.mini = sh.dataset.mini === "1" ? "0" : "1";
+  });
   (async function init() {
     try {
       await rebuildMeta();
@@ -4304,4 +4394,13 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
       flash("Storage unavailable: autosave is off.");
     }
   })();
+  // Helpers the Animate workspace (animate.js) uses. Nothing else depends on this.
+  window.RayApi = {
+    absAt, absOf, frameAbs, poseFor, poseFromAbs, motionCSS, motionRunCSS, playsForever, iterOf, showText,
+    hooks: RayHooks,
+    state, render, drawWorld, getSel, pushHistory, flash, scheduleSave, nodeOf, poseAt, applyPose,
+    hasMotion, NEUTRAL, snapT, esc, labelOf, FLOW_DEFAULT, ACTS, rebuildPreview, easeOf, EASE_FN,
+    exportHTML: () => { exportHTML(); return exportHtml; },
+    setSel: (id) => { state.selectedId = id; state.selectedIds = id == null ? [] : [id]; render(); },
+  };
 })();

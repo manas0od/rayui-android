@@ -70,8 +70,7 @@
   const screenName = () => { const s = screenList().find((x) => x.id === S.activeScreen); return s ? s.name : ""; };
   function ensureMotion(o) {
     if (!R.hasMotion(o)) {
-      const end = R.NEUTRAL(2); end.auto = true; // placeholder: follows the newest position until you move it
-      o.motion = { dur: 2, loop: false, ease: "ease-in-out", start: "load", fps: 12, frames: [R.NEUTRAL(0), end] };
+      o.motion = { dur: 2, loop: false, ease: "ease-in-out", start: "load", fps: 12, frames: [] }; // no keyframes until the user adds one
     }
     return o.motion;
   }
@@ -104,14 +103,172 @@
 
   // ---------- playback and scrubbing ----------
   // Shows every animated element at time t (display only; the saved data does not change).
-  function poseAll(t) {
-    animated().forEach((o) => {
-      const m = o.motion, node = R.nodeOf(o.id);
-      if (!node) return;
-      let tt = Math.max(0, t - (m.delay || 0));
-      tt = m.loop ? tt % m.dur : Math.min(tt, m.dur);
-      R.applyPose(node, R.poseAt(m, tt));
+  // Playhead snapping: when the playhead is close to a keyframe, it lands exactly on it. Hold Shift for a wider snap.
+  function snapTime(t, e) {
+    const tol = (e && e.shiftKey ? 16 : 8) / A.pps;
+    let best = null, bd = Infinity;
+    animated().forEach((o) => o.motion.frames.forEach((f) => { const d = Math.abs(f.t - t); if (d < bd) { bd = d; best = f.t; } }));
+    return best != null && bd <= tol ? best : t;
+  }
+  // Built-in animations. Each one writes real keyframes for the selected element, starting from where it is now.
+  const BEZ_BOUNCE = "cubic-bezier(.175,.885,.32,1.275)", BEZ_SMOOTH = "cubic-bezier(.42,0,.58,1)";
+  const MOTION_PRESETS = {
+    fade: { label: "Fade in", build: (b) => [{ t: 0, ...b, op: 0, ease: BEZ_SMOOTH }, { t: 0.6, ...b }] },
+    slide: { label: "Slide in", build: (b) => [{ t: 0, ...b, x: -b.w - 10, ease: BEZ_SMOOTH }, { t: 0.6, ...b }] },
+    pop: { label: "Pop", build: (b) => [{ t: 0, ...b, x: b.x + b.w * 0.35, y: b.y + b.h * 0.35, w: b.w * 0.3, h: b.h * 0.3, ease: BEZ_BOUNCE }, { t: 0.5, ...b }] },
+    spin: { label: "Spin", build: (b) => [{ t: 0, ...b, rot: 0, ease: BEZ_SMOOTH }, { t: 1, ...b, rot: 360 }] },
+    bounce: { label: "Bounce", build: (b) => [{ t: 0, ...b, y: b.y - 120, ease: BEZ_SMOOTH }, { t: 0.8, ...b }] },
+  };
+  // Copy an animation to another element. Positions are stored as offsets from the element, so it lands in the right place.
+  let animClip = null;
+  function copyAnim() {
+    const o = selObj(); if (!o || !R.hasMotion(o)) return R.flash("Select an animated element first.");
+    normalize(o);
+    animClip = { dur: o.motion.dur, ease: o.motion.ease, mode: modeOf(o.motion), frames: o.motion.frames.map((f) => ({
+      t: f.t, ease: f.ease, dx: f.x - o.x, dy: f.y - o.y, dw: f.w - o.w, dh: f.h - o.h, drot: (f.rot || 0) - (o.rot || 0), op: f.op, fill: f.fill, rx: f.rx })) };
+    R.flash("Animation copied. Select another element and tap Paste.");
+    draw();
+  }
+  function pasteAnim() {
+    const o = selObj(); if (!o || !animClip) return R.flash("Copy an animation first.");
+    R.pushHistory();
+    const m = o.motion || { dur: 2, loop: false, ease: "ease-in-out", start: "load", fps: 12 };
+    m.dur = animClip.dur; m.ease = animClip.ease; m.mode = animClip.mode; m.loop = animClip.mode !== "once";
+    m.frames = animClip.frames.map((c) => ({ t: c.t, ease: c.ease, x: o.x + c.dx, y: o.y + c.dy, w: Math.max(1, o.w + c.dw), h: Math.max(1, o.h + c.dh), rot: (o.rot || 0) + c.drot, op: c.op, fill: c.fill, rx: c.rx }));
+    o.motion = m; A.kf = { oid: o.id, idx: 0 }; A.live = null;
+    touch(); draw();
+    R.flash("Animation pasted.");
+  }
+  // Exports as text: CSS for this element's animation, and the keyframes as JSON.
+  function copyCSS() {
+    const o = selObj(); if (!o || !R.hasMotion(o)) return;
+    normalize(o);
+    const css = `/* ${nameOf(o)} */\n${R.motionCSS([o])}\n#e${o.id} {\n  animation: ${R.motionRunCSS(o)};\n}\n`;
+    R.showText("Animation as CSS.", css, "animation.css", "text/css");
+  }
+  function copyJSON() {
+    const o = selObj(); if (!o || !R.hasMotion(o)) return;
+    normalize(o);
+    const m = o.motion;
+    const data = { name: nameOf(o), duration_seconds: m.dur, delay_seconds: m.delay || 0, playback: modeOf(m), keyframes: m.frames.map((f) => {
+      const a = R.frameAbs(o, f);
+      return { time_seconds: +f.t.toFixed(3), x: Math.round(a.x), y: Math.round(a.y), width: Math.round(a.w), height: Math.round(a.h), rotation_degrees: Math.round(a.rot), opacity_percent: Math.round(a.op), colour: a.fill || null, corner_radius: a.rx == null ? null : Math.round(a.rx), easing_to_next: f.ease || m.ease };
+    }) };
+    R.showText("Animation as JSON.", JSON.stringify(data, null, 2), "animation.json", "application/json");
+  }
+  // Records the screen, playing the animations once through, to a WebM video file.
+  async function recordVideo() {
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) return R.flash("This browser cannot record video.");
+    const fr = S.objects.find((q) => q.type === "frame");
+    const W = fr ? Math.round(fr.w) : 390, H = fr ? Math.round(fr.h) : 844, X0 = fr ? fr.x : 0, Y0 = fr ? fr.y : 0;
+    const cvs = document.createElement("canvas"); cvs.width = W; cvs.height = H;
+    const ctx = cvs.getContext("2d");
+    const rec = new MediaRecorder(cvs.captureStream(30), { mimeType: "video/webm" });
+    const chunks = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    const total = Math.max(0.5, timelineLen());
+    const wasPreview = S.preview;
+    if (A.playing) stop(false);
+    S.preview = true; R.drawWorld(); // no selection handles in the video
+    const world = document.getElementById("world");
+    const svgText = () => {
+      const clone = world.cloneNode(true); clone.removeAttribute("transform");
+      return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="${X0} ${Y0} ${W} ${H}">${new XMLSerializer().serializeToString(clone)}</svg>`;
+    };
+    R.flash("Recording… " + total.toFixed(1) + " s");
+    rec.start(200);
+    const t0 = performance.now();
+    await new Promise((resolve) => {
+      const step = async () => {
+        const t = (performance.now() - t0) / 1000;
+        if (t >= total) return resolve();
+        poseAll(t);
+        const img = new Image();
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText());
+        try { await img.decode(); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H); ctx.drawImage(img, 0, 0, W, H); } catch (err) { /* skip a frame that fails to draw */ }
+        setTimeout(step, 1000 / 30);
+      };
+      step();
     });
+    await new Promise((resolve) => { rec.onstop = resolve; rec.stop(); });
+    S.preview = wasPreview; R.drawWorld(); poseAll(A.t);
+    if (!chunks.length) return R.flash("Could not record this screen.");
+    const url = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
+    const a = document.createElement("a"); a.href = url; a.download = "animation.webm";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    R.flash("Video saved as animation.webm.");
+  }
+  function applyPreset(name) {
+    const o = selObj(); const P = MOTION_PRESETS[name];
+    if (!o || !P) return R.flash("Select an element first.");
+    R.pushHistory();
+    const base = R.absOf(o);
+    const frames = P.build(base).map((f) => ({ ...f, rot: f.rot || 0, op: f.op ?? 100 }));
+    const m = o.motion || { dur: 2, loop: false, ease: "ease-in-out", start: "load", fps: 12 };
+    m.frames = frames;
+    m.dur = Math.max(m.dur || 2, ...frames.map((f) => f.t));
+    o.motion = m;
+    A.kf = { oid: o.id, idx: 0 }; A.showKey = false; A.live = null; A.t = 0;
+    R.flash(P.label + " added. Press Play to see it.");
+    touch(); draw();
+  }
+  // Easing curves you save are kept on this device and listed under "Saved curves".
+  let savedCurves = (() => { try { return JSON.parse(localStorage.getItem("rayui.curves") || "[]"); } catch (e) { return []; } })();
+  function saveCurve(ease) {
+    if (!ease) return R.flash("Pick a curve first.");
+    if (savedCurves.some((c) => c.ease === ease)) return R.flash("That curve is already saved.");
+    savedCurves.push({ name: "Curve " + (savedCurves.length + 1), ease });
+    try { localStorage.setItem("rayui.curves", JSON.stringify(savedCurves)); } catch (e) { /* storage may be off: the curve still works this session */ }
+    R.flash("Curve saved. Pick it from the list.");
+    draw();
+  }
+  function modeOf(m) { return m.mode || (m.loop ? "loop" : "once"); }
+  function timeOf(o, t) {
+    const m = o.motion;
+    const tt = Math.max(0, t - (m.delay || 0));
+    const mode = modeOf(m);
+    if (mode === "loop") return tt % m.dur;
+    if (mode === "pingpong") { const u = tt % (2 * m.dur); return u <= m.dur ? u : 2 * m.dur - u; }
+    return Math.min(tt, m.dur);
+  }
+  function poseOf(o, t) { return R.poseFor(o, timeOf(o, t)); }
+  // Keyframes hold the element's real values. Older keyframes (offsets) are converted in place.
+  function normalize(o) {
+    if (o.motion && o.motion.frames) o.motion.frames = o.motion.frames.map((f) => ({ ...R.frameAbs(o, f) }));
+  }
+  // What the element looks like at time t, as real values. This is what a new keyframe records.
+  function snapshotAt(o, t) {
+    if (A.live === o.id) return R.absOf(o);
+    return R.absAt(o, timeOf(o, t));
+  }
+  // Selection handles follow the element's animated position, so what you see is what you grab.
+  function selOffset(o) {
+    if (!A.open || !o || !R.hasMotion(o)) return "";
+    const p = poseOf(o, A.t);
+    return p.dx || p.dy ? `translate(${p.dx} ${p.dy})` : "";
+  }
+  function syncSel() {
+    document.querySelectorAll("[data-selpose]").forEach((g) => {
+      const o = S.objects.find((q) => String(q.id) === g.dataset.selpose);
+      const off = selOffset(o);
+      if (off) g.setAttribute("transform", off); else g.removeAttribute("transform");
+    });
+  }
+  R.hooks.selOffset = selOffset;
+  function poseAll(t) {
+    const sel = A.open ? selObj() : null;
+    animated().forEach((o) => {
+      if (A.solo && A.open && (!sel || o.id !== sel.id)) { // "play only this element": the others stay put
+        const n = R.nodeOf(o.id); if (n) { n.style.transform = ""; n.style.opacity = ""; }
+        return;
+      }
+      if (A.live === o.id) return; // moved by hand at a time with no keyframe: stays where it was put
+      const node = R.nodeOf(o.id);
+      if (!node) return;
+      R.applyPose(node, poseOf(o, t));
+    });
+    syncSel();
   }
   // Any change to keys or blocks: save, and mark the canvas CSS for a rebuild (done once, on the next refresh).
   function touch() { A.css = true; R.scheduleSave(); }
@@ -137,20 +294,43 @@
     const seg = segment(); const svg = root && root.querySelector("#apCurve");
     if (seg && svg) svg.outerHTML = curveEditor(seg);
   }
+  function keyIndexAt(o, t) {
+    const fps = fpsOf(o), tt = Math.round(t * fps) / fps;
+    return o.motion.frames.findIndex((f) => Math.abs(f.t - tt) < 1e-6);
+  }
   function moveHead() {
     if (!root) return;
     const h = root.querySelector("#apHead");
     if (h) h.style.left = (A.t * A.pps + PAD) + "px";
     const tm = root.querySelector("#apTime");
     if (tm) tm.textContent = A.t.toFixed(2) + " / " + timelineLen().toFixed(2) + " s";
+    const kb = root.querySelector("#apKeyBtn");
+    if (kb) {
+      const so = selObj();
+      const on = !!(so && R.hasMotion(so) && keyIndexAt(so, A.t) >= 0);
+      kb.classList.toggle("on", on);
+      kb.style.setProperty("--kfill", on ? "currentColor" : "none");
+      kb.disabled = !so;
+    }
+    const so = root.querySelector("#apSolo"); if (so) so.classList.toggle("on", !!A.solo);
+    const lp = root.querySelector("#apLoop");
+    if (lp) {
+      const so = selObj(), has = !!(so && R.hasMotion(so));
+      const md = has ? modeOf(so.motion) : "once";
+      lp.textContent = { once: "1×", loop: "↻", pingpong: "⇄" }[md];
+      lp.title = { once: "Play once", loop: "Loop", pingpong: "Back and forth" }[md];
+      lp.setAttribute("aria-label", lp.title);
+      lp.classList.toggle("on", md !== "once"); lp.disabled = !has;
+    }
     const pb = root.querySelector("#apPlay");
     if (pb) { pb.textContent = A.playing ? "❚❚" : "▶"; pb.classList.toggle("on", A.playing); pb.setAttribute("aria-label", A.playing ? "Pause" : "Play"); }
   }
   function play() {
     if (A.playing) return;
+    A.live = null;
     const L = A.stopAt != null ? A.stopAt : timelineLen();
     if (A.t >= L) A.t = A.stopAt != null ? A.t : 0;
-    const loops = animated().some((o) => o.motion.loop);
+    const loops = animated().some((o) => R.playsForever(o.motion));
     A.playing = true;
     A.t0 = performance.now() - A.t * 1000;
     const tick = (now) => {
@@ -172,7 +352,7 @@
   }
   function setTime(t) {
     if (A.playing) stop(false);
-    A.t = clamp(Math.round(t * 1000) / 1000, 0, timelineLen());
+    A.t = clamp(Math.round(t * 1000) / 1000, 0, timelineLen()); A.live = null;
     poseAll(A.t); moveHead();
   }
   function stepFrame(dir) {
@@ -181,29 +361,20 @@
   }
 
   // ---------- keyframes ----------
-  // Sets the key at time t. The last key is a placeholder (auto) that keeps the newest position, so the
-  // element stays where the last movement left it. Moving the element later replaces it.
+  // Adds a keyframe at time t with the element's real values, or updates the one already there.
   function setKeyAt(o, t, v) {
     const m = o.motion, fps = fpsOf(o);
-    t = clamp(Math.round(t * fps) / fps, 0, m.dur);
-    const same = (f) => Math.abs(f.t - t) < 1e-6;
-    let idx = m.frames.findIndex(same);
+    normalize(o);
+    t = Math.max(0, Math.round(t * fps) / fps);
+    if (t > m.dur) m.dur = t;
+    const vals = { x: v.x, y: v.y, w: v.w, h: v.h, rot: v.rot, op: v.op, fill: v.fill, rx: v.rx };
+    let idx = m.frames.findIndex((f) => Math.abs(f.t - t) < 1e-6);
     if (idx < 0) {
-      m.frames.push({ t, dx: v.dx, dy: v.dy, rot: v.rot, scale: v.scale, op: v.op });
-      m.frames.sort((a, b) => a.t - b.t);
-      idx = m.frames.findIndex(same);
-      if (A.frameMode) {
-        m.frames[idx].ease = "hold";
-        if (idx > 0) m.frames[idx - 1].ease = "hold";
-      }
-    } else {
-      Object.assign(m.frames[idx], { dx: v.dx, dy: v.dy, rot: v.rot, scale: v.scale, op: v.op });
-    }
-    const end = m.frames[m.frames.length - 1];
-    if (end.auto) {
-      if (end.t > t + 1e-6) { end.dx = v.dx; end.dy = v.dy; }
-      else if (same(end)) delete end.auto;
-    }
+      m.frames.push({ t, ...vals });
+      m.frames.sort((p, q) => p.t - q.t);
+      idx = m.frames.findIndex((f) => Math.abs(f.t - t) < 1e-6);
+      if (A.frameMode) { m.frames[idx].ease = "hold"; if (idx > 0) m.frames[idx - 1].ease = "hold"; }
+    } else Object.assign(m.frames[idx], vals);
     return idx;
   }
   // A move on the canvas while the panel is open becomes a key at the playhead, like Figma and CapCut.
@@ -212,29 +383,56 @@
   function snapPositions() {
     if (!A.open || A.playing) return null;
     const map = new Map();
-    animated().forEach((o) => map.set(o.id, { x: o.x, y: o.y }));
+    animated().forEach((o) => map.set(o.id, { x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot || 0 }));
     return map.size ? map : null;
   }
   function autoKeyFromDrag(snap) {
     if (!A.open) return;
-    const fps = (o) => fpsOf(o);
-    let made = null;
+    let changed = false;
     animated().forEach((o) => {
-      const s = snap.get(o.id);
-      if (!s) return;
-      const dx = o.x - s.x, dy = o.y - s.y;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-      o.x = s.x; o.y = s.y;
-      const m = o.motion;
-      const t = clamp(Math.round(A.t * fps(o)) / fps(o), 0, m.dur);
-      const pose = R.poseAt(m, t);
-      const idx = setKeyAt(o, t, { dx: Math.round(pose.dx + dx), dy: Math.round(pose.dy + dy), rot: pose.rot, scale: pose.scale, op: pose.op });
-      made = { oid: o.id, idx };
+      const s = snap.get(o.id); if (!s) return;
+      const d = { x: o.x - s.x, y: o.y - s.y, w: o.w - s.w, h: o.h - s.h, rot: (o.rot || 0) - s.rot };
+      if (Object.values(d).every((v) => Math.abs(v) < 0.5)) return;
+      changed = true;
+      const idx = keyIndexAt(o, A.t);
+      if (idx >= 0) {
+        // A keyframe is at the playhead: the move changes that keyframe. The element goes back to its base spot.
+        Object.assign(o, { x: s.x, y: s.y, w: s.w, h: s.h, rot: s.rot });
+        normalize(o);
+        const f = o.motion.frames[idx];
+        f.x += d.x; f.y += d.y; f.w += d.w; f.h += d.h; f.rot += d.rot;
+        A.kf = { oid: o.id, idx }; A.showKey = true; A.live = null;
+      } else {
+        // No keyframe here: the element stays where you put it until you tap ◇.
+        A.live = o.id;
+        R.flash("Tap ◇ to keep this position as a keyframe.");
+      }
     });
-    if (made) { A.kf = made; touch(); draw(); }
+    if (changed) { touch(); draw(); }
   }
+  let redirecting = false;
   document.addEventListener("pointerdown", (e) => {
     if (!A.open || !e.target.closest || !e.target.closest("#canvas")) return;
+    // Swapping places: two elements can sit on top of each other. A press inside the selected element
+    // grabs the selected one, not whichever is drawn on top.
+    const sel = selObj();
+    if (sel && !redirecting && !A.playing) {
+      const hit = e.target.closest("[data-id]");
+      const special = e.target.closest("[data-handle],[data-vertex],[data-radius],[data-rotate],[data-arc],[data-hole],[data-eangle]");
+      const node = R.nodeOf(sel.id);
+      if (hit && !special && node && Number(hit.dataset.id) !== sel.id && !(hit.contains && hit.contains(node))) {
+        const r = node.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          e.stopImmediatePropagation(); e.preventDefault();
+          redirecting = true;
+          try {
+            node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, button: e.button, buttons: e.buttons }));
+          } finally { redirecting = false; }
+          canvasSnap = snapPositions();
+          return;
+        }
+      }
+    }
     canvasSnap = snapPositions();
   }, true);
   document.addEventListener("pointerup", () => {
@@ -245,18 +443,15 @@
 
   function addKey() {
     const o = selObj();
-    if (!o) return flash("Select an element first.");
-    ensureMotion(o);
-    const m = o.motion;
-    const t = Math.round(A.t * fpsOf(o)) / fpsOf(o);
-    const existing = m.frames.findIndex((f) => Math.abs(f.t - t) < 1e-6);
-    if (existing >= 0) { A.kf = { oid: o.id, idx: existing }; return draw(); }
-    if (t <= 0) return flash("The first key is at 0 s. Move the playhead forward to add one.");
+    if (!o) return R.flash("Select an element first.");
     R.pushHistory();
-    if (t > m.dur) { m.dur = t; m.frames[m.frames.length - 1].t = t; }
-    const pose = R.poseAt(m, t);
-    const idx = setKeyAt(o, t, { dx: Math.round(pose.dx), dy: Math.round(pose.dy), rot: Math.round(pose.rot), scale: Math.round(pose.scale), op: Math.round(pose.op) });
-    A.kf = { oid: o.id, idx };
+    ensureMotion(o);
+    normalize(o);
+    const t = Math.round(A.t * fpsOf(o)) / fpsOf(o);
+    const existing = keyIndexAt(o, t);
+    if (existing >= 0) { A.kf = { oid: o.id, idx: existing }; A.showKey = true; A.live = null; touch(); return draw(); }
+    const idx = setKeyAt(o, t, snapshotAt(o, t));
+    A.kf = { oid: o.id, idx }; A.showKey = true; A.live = null;
     touch();
     draw();
   }
@@ -265,10 +460,10 @@
     const o = S.objects.find((q) => q.id === A.kf.oid);
     if (!o || !R.hasMotion(o)) return;
     const m = o.motion;
-    if (A.kf.idx === 0 || A.kf.idx === m.frames.length - 1) return flash("The first and last keys stay. Delete the whole animation instead.");
     R.pushHistory();
     m.frames.splice(A.kf.idx, 1);
-    A.kf = null;
+    A.kf = null; A.showKey = false;
+    if (!m.frames.length) o.motion = null;
     touch();
     draw();
   }
@@ -276,20 +471,24 @@
     if (!A.kf) return;
     const o = S.objects.find((q) => q.id === A.kf.oid);
     if (!o || !R.hasMotion(o)) return;
+    normalize(o);
     const m = o.motion, i = A.kf.idx, f = m.frames[i];
+    if (!f) return draw();
     R.pushHistory();
-    delete f.auto;
     if (field === "ease") {
       if (i < m.frames.length - 1) f.ease = raw;
     } else if (field === "t") {
-      if (i === 0) return draw();
-      const lo = i > 0 ? m.frames[i - 1].t : 0, hi = i < m.frames.length - 1 ? m.frames[i + 1].t : Infinity;
-      const v = clamp(Number(raw) || 0, lo + 1 / fpsOf(o), i === m.frames.length - 1 ? Infinity : hi - 1 / fpsOf(o));
+      const gap = 1 / fpsOf(o);
+      const lo = i > 0 ? m.frames[i - 1].t + gap : 0, hi = i < m.frames.length - 1 ? m.frames[i + 1].t - gap : Infinity;
+      const v = clamp(Number(raw), lo, hi);
+      if (isNaN(v)) return draw();
       f.t = Math.round(v * 1000) / 1000;
-      if (i === m.frames.length - 1) m.dur = f.t;
+      if (f.t > m.dur) m.dur = f.t;
+    } else if (field === "fill") {
+      if (/^#[0-9a-f]{6}$/i.test(raw)) f.fill = raw;
     } else {
       const v = Number(raw);
-      if (!isNaN(v)) f[field] = v;
+      if (!isNaN(v)) f[field] = (field === "w" || field === "h") ? Math.max(1, v) : (field === "rx" ? Math.max(0, v) : v);
     }
     touch();
     softRefresh();
@@ -335,7 +534,7 @@
   }
   function insertFromPalette(id, si, bi) {
     const o = selObj();
-    if (!o) return flash("Select an element first.");
+    if (!o) return R.flash("Select an element first.");
     o.scripts = o.scripts || [];
     R.pushHistory();
     if (id.startsWith("hat:")) {
@@ -364,11 +563,13 @@
       '<div class="apGrip" data-ap="grip" aria-label="Show or hide the panel"><span></span></div>' +
       '<div class="apTop">' +
         '<button class="apBtn" data-ap="close" aria-label="Close Animate">✕</button>' +
-        '<div class="apTitle"><b>Animate</b><span id="apScreen"></span></div>' +
-        '<button class="apBtn" data-ap="rewind" aria-label="Back to start">⏮</button>' +
         '<button class="apBtn" data-ap="play" id="apPlay" aria-label="Play">▶</button>' +
         '<span class="apTime" id="apTime"></span>' +
-        '<button class="apBtn" data-ap="more" aria-label="More settings">⋯</button>' +
+        '<span id="apScreen" hidden></span>' +
+        '<button class="apBtn apLoop" data-ap="loop" id="apLoop" aria-label="Loop the animation">↻</button>' +
+        '<button class="apBtn apEye" data-ap="solo" id="apSolo" aria-label="Play only the selected element" title="Play only the selected element"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>' +
+        '<button class="apKeyBtn" data-ap="keybtn" id="apKeyBtn" aria-label="Add or remove a keyframe here"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 2.5 21.5 12 12 21.5 2.5 12Z" fill="var(--kfill,none)" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>' +
+        '<button class="apBtn" data-ap="more" aria-label="More">⋯</button>' +
       '</div>' +
       '<div class="apMore hidden" id="apMore"></div>' +
       '<div class="apTabs" id="apTabs"></div>' +
@@ -385,15 +586,35 @@
     return '<div class="apRow">' + list.map((o) =>
       `<button class="apChip${R.hasMotion(o) ? " anim" : ""}${o.id === S.selectedId ? " on" : ""}" data-apsel="${o.id}">${esc(nameOf(o))}</button>`).join("") + "</div>";
   }
+  function extraRow() {
+    const o = selObj(), has = !!(o && R.hasMotion(o));
+    const dis = (ok) => (ok ? "" : " disabled");
+    return `<div class="wide" style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="apBtn" style="flex:1" data-ap="copyanim"${dis(has)}>Copy animation</button>
+      <button class="apBtn" style="flex:1" data-ap="pasteanim"${dis(o && animClip)}>Paste animation</button>
+      <button class="apBtn" style="flex:1" data-ap="css"${dis(has)}>Copy as CSS</button>
+      <button class="apBtn" style="flex:1" data-ap="json"${dis(has)}>Copy as JSON</button>
+      <button class="apBtn" style="flex:1" data-ap="video">Record video</button></div>`;
+  }
+  function presetRow() {
+    return '<div class="apRow apPresetRow">' + Object.entries(MOTION_PRESETS).map(([k, v]) => `<button class="apChip" data-mpreset="${k}">${v.label}</button>`).join("") + "</div>";
+  }
   function moreHTML() {
     const o = selObj();
-    if (!o || !R.hasMotion(o)) return '<p class="apHint wide">Select an element that has an animation to change its settings.</p>';
+    const nav = `<div class="wide" style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="apBtn" style="flex:1" data-ap="opengraph">Curve graph</button>
+      <button class="apBtn" style="flex:1" data-ap="openblocks">Tap / swipe actions</button>
+      <button class="apBtn" style="flex:1" data-ap="rewind">Back to start</button></div>
+      <div class="wide" style="display:flex;gap:6px"><button class="apBtn" style="flex:1" data-ap="stepback">◀ Frame</button><button class="apBtn" style="flex:1" data-ap="stepfwd">Frame ▶</button>
+      <button class="apBtn" style="width:44px" data-ap="zoomout">−</button><button class="apBtn" style="width:44px" data-ap="zoomin">+</button></div>${extraRow()}`;
+    if (!o) return nav;
+    if (!R.hasMotion(o)) return nav + `<div class="wide"><p class="apHint">Ready-made animations for ${esc(nameOf(o))}:</p>${presetRow()}</div>`;
     const m = o.motion;
     const fpsOpts = [6, 12, 24, 30].map((v) => `<option value="${v}"${m.fps === v ? " selected" : ""}>${v} fps</option>`).join("");
-    return `<label>Length (s)<input type="number" step="0.1" min="0.1" data-mo="dur" value="${m.dur}"></label>
+    return nav+`<label>Length (s)<input type="number" step="0.1" min="0.1" data-mo="dur" value="${m.dur}"></label>
       <label>Frames per second<select data-mo="fps">${fpsOpts}</select></label>
       <label class="wide">Starts<select data-mo="start"><option value="load"${m.start !== "block" ? " selected" : ""}>When the screen opens</option><option value="block"${m.start === "block" ? " selected" : ""}>Only when a Play block runs it</option></select></label>
-      <label class="chk"><input type="checkbox" data-mo="loop"${m.loop ? " checked" : ""}> Loop</label>
+      <label class="wide">Playback<select data-mo="mode"><option value="once"${modeOf(m) === "once" ? " selected" : ""}>Play once</option><option value="loop"${modeOf(m) === "loop" ? " selected" : ""}>Loop</option><option value="pingpong"${modeOf(m) === "pingpong" ? " selected" : ""}>Back and forth</option></select></label>
       <label class="chk"><input type="checkbox" data-mo="frameMode"${A.frameMode ? " checked" : ""}> Frame by frame</label>
       <div class="wide"><button class="apBtn" style="width:100%;height:36px" data-ap="clearanim">Delete this animation</button></div>`;
   }
@@ -408,18 +629,11 @@
   }
   function timelineHTML() {
     const L = timelineLen(), pps = A.pps, W = Math.ceil(L * pps) + 40 + PAD, o = selObj();
-    let h = chipRow();
-    h += '<div class="apTools">';
-    if (o && !R.hasMotion(o)) h += `<button class="on" data-ap="create">+ Animate ${esc(nameOf(o))}</button>`;
-    else if (o) h += `<button class="on" data-ap="addkey">◆ Add key here</button>`;
-    h += `<button data-ap="stepback">◀ Frame</button><button data-ap="stepfwd">Frame ▶</button>`;
-    h += `<button data-ap="frametoggle" class="${A.frameMode ? "on" : ""}">Frame by frame: ${A.frameMode ? "on" : "off"}</button>`;
-    h += '<button data-ap="zoomout">−</button><button data-ap="zoomin">+</button></div>';
-    if (!animated().length) {
-      h += '<p class="apHint">1. Select an element. 2. Tap “+ Animate”. A key at 0 s is added for you.</p>';
-    } else {
-      h += '<p class="apHint">Move the playhead to a time, then drag the element on the canvas. A key is added for you.</p>';
-    }
+    // The chips, hint and timeline stay pinned at the top; only the values below scroll (so the ruler is always reachable).
+    let h = '<div class="apStick">' + chipRow();
+    if (!o) h += '<p class="apHint">Tap an element on the canvas to animate it.</p>';
+    else if (!R.hasMotion(o)) h += `<p class="apHint">Tap <b>◇</b> to set the start, or pick a ready-made animation:</p>${presetRow()}`;
+    else h += `<p class="apHint">Drag the playhead to a time, then move ${esc(nameOf(o))}. A keyframe is added for you.</p>`;
     h += `<div class="apTlWrap" id="apTlWrap"><div class="apTlInner" style="width:${W + 86}px">`;
     h += `<div class="apRuler" style="width:${W}px" data-ap="ruler">${rulerInner(L, pps)}</div>`;
     animated().forEach((ob) => {
@@ -432,23 +646,34 @@
       h += "</div></div>";
     });
     h += '<div class="apHead" id="apHead"></div></div></div>';
-    if (A.kf) {
+    h += '</div>';
+    if (A.kf && A.showKey) {
       const ob = S.objects.find((q) => q.id === A.kf.oid);
       const f = ob && R.hasMotion(ob) ? ob.motion.frames[A.kf.idx] : null;
       if (f) {
         const n = ob.motion.frames.length, first = A.kf.idx === 0, last = A.kf.idx === n - 1;
+        const fa = R.frameAbs(ob, f);
         const cur = f.ease || "";
-        const presetOpts = PRESETS.map(([l, v]) => `<option value="${v}"${v === cur ? " selected" : ""}>${l}</option>`).join("");
-        const custom = cur && !PRESETS.some(([, v]) => v === cur) ? `<option value="${esc(cur)}" selected>Custom curve</option>` : "";
-        h += `<div style="height:10px"></div><div class="apKeyBox">
-          <label>Time (s)<input type="number" step="0.05" min="0" data-kff="t" value="${f.t.toFixed(2)}"${first ? " disabled" : ""}></label>
-          <label>Opacity %<input type="number" step="1" data-kff="op" value="${Math.round(f.op)}"></label>
-          <label>Move X (px)<input type="number" step="1" data-kff="dx" value="${Math.round(f.dx)}"></label>
-          <label>Move Y (px)<input type="number" step="1" data-kff="dy" value="${Math.round(f.dy)}"></label>
-          <label>Scale %<input type="number" step="1" data-kff="scale" value="${Math.round(f.scale)}"></label>
-          <label>Rotate (°)<input type="number" step="1" data-kff="rot" value="${Math.round(f.rot)}"></label>
-          <label class="wide">Easing to the next key<select data-kff="ease"${last ? " disabled" : ""}>${custom}${presetOpts}</select></label>
-          <div class="wide" style="display:flex;gap:6px"><button class="apBtn" style="flex:1;height:36px" data-ap="opengraph">Edit curve</button><button class="apBtn" style="flex:1;height:36px" data-ap="delkey"${first || last ? " disabled" : ""}>Delete key</button></div>
+        const FRIENDLY = [["Smooth", "cubic-bezier(.42,0,.58,1)"], ["Linear", "cubic-bezier(0,0,1,1)"], ["Fast start", "cubic-bezier(0,0,.58,1)"], ["Slow start", "cubic-bezier(.42,0,1,1)"], ["Bounce", "cubic-bezier(.175,.885,.32,1.275)"], ["Jump (no easing)", "hold"]];
+        const known = FRIENDLY.some(([, v]) => v === cur);
+        const saved = savedCurves.length ? `<optgroup label="Saved curves">${savedCurves.map((c) => `<option value="${esc(c.ease)}"${c.ease === cur ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>` : "";
+        const opts = (cur && !known && !savedCurves.some((c) => c.ease === cur) ? `<option value="${esc(cur)}" selected>Custom curve</option>` : "") +
+          (cur ? "" : `<option value="" selected>Smooth</option>`) +
+          FRIENDLY.map(([l, v]) => `<option value="${v}"${v === cur ? " selected" : ""}>${l}</option>`).join("") + saved;
+        h += `<div class="apKeyBox">
+          <div class="wide apKeyHead"><b>Keyframe at ${f.t.toFixed(2)} s</b>
+            <button class="apBtn" data-ap="delkey" aria-label="Delete this keyframe">Delete</button></div>
+          <label class="wide">How it moves to the next keyframe<select data-kff="ease"${last ? " disabled" : ""}>${opts}</select></label>
+          ${last ? "" : `<div class="wide"><button class="apBtn" data-ap="savecurve" style="height:34px">Save this curve</button></div>`}
+          <label>X<input type="number" step="1" data-kff="x" value="${Math.round(fa.x)}"></label>
+          <label>Y<input type="number" step="1" data-kff="y" value="${Math.round(fa.y)}"></label>
+          <label>Width<input type="number" step="1" min="1" data-kff="w" value="${Math.round(fa.w)}"></label>
+          <label>Height<input type="number" step="1" min="1" data-kff="h" value="${Math.round(fa.h)}"></label>
+          <label>Rotate (°)<input type="number" step="1" data-kff="rot" value="${Math.round(fa.rot)}"></label>
+          <label>Opacity %<input type="number" step="1" data-kff="op" value="${Math.round(fa.op)}"></label>
+          ${fa.fill ? `<label>Colour<input type="color" data-kff="fill" value="${fa.fill}"></label>` : ""}
+          ${ob.type === "rect" ? `<label>Corner radius<input type="number" step="1" min="0" data-kff="rx" value="${Math.round(fa.rx || 0)}"></label>` : ""}
+          <label>Time (s)<input type="number" step="0.05" min="0" data-kff="t" value="${f.t.toFixed(2)}"></label>
         </div>`;
       }
     }
@@ -523,7 +748,8 @@
     root.querySelector("#apMore").classList.toggle("hidden", !A.more);
     if (A.more) root.querySelector("#apMore").innerHTML = moreHTML();
     const tabs = [["timeline", "Timeline"], ["graph", "Graph"], ["blocks", "Blocks"]];
-    root.querySelector("#apTabs").innerHTML = tabs.map(([k, l]) => `<button data-aptab="${k}" class="${A.tab === k ? "on" : ""}">${l}</button>`).join("");
+    root.querySelector("#apTabs").innerHTML = A.tab === "timeline" ? "" : `<button data-aptab="timeline" class="on">← Timeline</button>` + tabs.filter(([k]) => k !== "timeline" && k !== A.tab).map(([k, l]) => `<button data-aptab="${k}">${l}</button>`).join("");
+    root.querySelector("#apTabs").hidden = A.tab === "timeline";
     const body = root.querySelector("#apBody");
     const keep = body.scrollTop;
     body.innerHTML = A.tab === "graph" ? graphHTML() : A.tab === "blocks" ? blocksHTML() : timelineHTML();
@@ -536,6 +762,8 @@
   function open() {
     ensureRoot();
     A.open = true;
+    document.getElementById("editor").classList.add("animOpen");
+    document.querySelectorAll('[data-action="animate"]').forEach((b) => b.classList.add("active"));
     S.sheet = "closed"; S.menuOpen = false; S.elMenu = false;
     if (S.selectedId == null) {
       const first = animated()[0] || objs()[0];
@@ -549,6 +777,9 @@
     if (!root) return;
     stop(true);
     A.open = false;
+    document.getElementById("editor").classList.remove("animOpen");
+    document.querySelectorAll('[data-action="animate"]').forEach((b) => b.classList.remove("active"));
+    setTimeout(syncSel, 0);
     root.classList.add("hidden");
     R.render();
   }
@@ -556,12 +787,14 @@
     R.setSel(id);
     S.sheet = "closed";
     if (A.kf && A.kf.oid !== id) A.kf = null;
+    A.showKey = false;
     draw();
   }
 
   // ---------- events ----------
   function onClick(e) {
     if (A.justDragged) return;
+    const mp = e.target.closest("[data-mpreset]"); if (mp) return applyPreset(mp.dataset.mpreset);
     const t = e.target;
     const ap = t.closest("[data-ap]");
     const act = ap ? ap.dataset.ap : null;
@@ -602,11 +835,11 @@
     }
     if (trackEl && !t.closest(".apKey")) {
       const r = trackEl.getBoundingClientRect();
-      return setTime((e.clientX - r.left - PAD) / A.pps);
+      return setTime(snapTime((e.clientX - r.left - PAD) / A.pps, e));
     }
     if (rulerEl) {
       const r = rulerEl.getBoundingClientRect();
-      return setTime((e.clientX - r.left - PAD) / A.pps);
+      return setTime(snapTime((e.clientX - r.left - PAD) / A.pps, e));
     }
     if (!ap) return;
     switch (act) {
@@ -620,16 +853,47 @@
         R.pushHistory(); ensureMotion(o); touch(); return draw();
       }
       case "addkey": return addKey();
+      case "keybtn": {
+        const o = selObj(); if (!o) return;
+        // ◇ only adds a keyframe here, or selects the one that is already here. It never deletes:
+        // deleting is the Delete button in the keyframe box, so a tap can't remove your keyframe by accident.
+        if (R.hasMotion(o)) {
+          const i = keyIndexAt(o, A.t);
+          if (i >= 0) { A.kf = { oid: o.id, idx: i }; A.showKey = true; A.live = null; return draw(); }
+        }
+        return addKey();
+      }
+      case "loop": {
+        const o = selObj(); if (!o || !R.hasMotion(o)) return;
+        R.pushHistory();
+        const next = { once: "loop", loop: "pingpong", pingpong: "once" }[modeOf(o.motion)];
+        o.motion.mode = next; o.motion.loop = next !== "once"; touch(); stop(false); return draw();
+      }
+      case "openblocks": A.tab = "blocks"; A.more = false; return draw();
       case "stepback": return stepFrame(-1);
       case "stepfwd": return stepFrame(1);
       case "zoomin": A.pps = clamp(A.pps * 1.25, 40, 320); return draw();
       case "zoomout": A.pps = clamp(A.pps / 1.25, 40, 320); return draw();
       case "frametoggle": A.frameMode = !A.frameMode; return draw();
-      case "delkey": return deleteKey();
-      case "opengraph": A.tab = "graph"; return draw();
+      case "delkey": A.showKey = false; return deleteKey();
+      case "opengraph": A.tab = "graph"; A.more = false; return draw();
       case "previewseg": {
         const seg = segment(); if (!seg) return;
         stop(false); A.t = seg.f.t; A.stopAt = seg.next.t; return play();
+      }
+      case "savecurve": {
+        const o = selObj(); const f = o && R.hasMotion(o) && A.kf ? o.motion.frames[A.kf.idx] : null;
+        return saveCurve(f && (f.ease || o.motion.ease));
+      }
+      case "copyanim": return copyAnim();
+      case "pasteanim": return pasteAnim();
+      case "css": return copyCSS();
+      case "json": return copyJSON();
+      case "video": return recordVideo();
+      case "solo": {
+        A.solo = !A.solo;
+        R.drawWorld(); poseAll(A.t); draw();
+        return;
       }
       case "clearanim": {
         const o = selObj(); if (!o) return;
@@ -645,10 +909,11 @@
       const o = selObj(); if (!o || !R.hasMotion(o)) return;
       const m = o.motion, k = t.dataset.mo;
       R.pushHistory();
-      if (k === "dur") { m.dur = Math.max(0.1, Number(t.value) || 2); m.frames[m.frames.length - 1].t = m.dur; m.frames.forEach((f) => { if (f.t > m.dur) f.t = m.dur; }); }
+      if (k === "dur") m.dur = Math.max(0.1, Number(t.value) || 2);
       else if (k === "fps") m.fps = Number(t.value) || 12;
       else if (k === "start") m.start = t.value;
-      else if (k === "loop") m.loop = t.checked;
+      else if (k === "loop") { m.loop = t.checked; m.mode = t.checked ? "loop" : "once"; }
+      else if (k === "mode") { m.mode = t.value; m.loop = t.value !== "once"; }
       else if (k === "frameMode") A.frameMode = t.checked;
       touch(); return softRefresh();
     }
@@ -682,7 +947,12 @@
       const st = { kind: "key", ob, idx, x0: e.clientX, t0: ob.motion.frames[idx].t, moved: false };
       return startPointer(st, e);
     }
-    if (e.target.closest("#apHead")) return startPointer({ kind: "head" }, e);
+    if (e.target.closest("#apHead, .apRuler")) {
+      const st = { kind: "head" };
+      startPointer(st, e);
+      onMove(e); // jump the playhead to the touch point right away
+      return;
+    }
     if (e.target.closest("[data-ap='grip']")) return;
     if (e.target.closest("[data-curve], #apCurve")) {
       const h = e.target.closest("[data-h]");
@@ -734,10 +1004,9 @@
       const lo = d.idx > 0 ? m.frames[d.idx - 1].t + 1 / fps : 0;
       const hi = d.idx < m.frames.length - 1 ? m.frames[d.idx + 1].t - 1 / fps : Infinity;
       let nt = Math.round((d.t0 + dt) * fps) / fps;
-      if (d.idx === 0) return;
       nt = clamp(nt, lo, hi);
       f.t = nt;
-      if (d.idx === m.frames.length - 1) m.dur = nt;
+      if (nt > m.dur) m.dur = nt;
       const el = root.querySelector(`[data-kfo="${d.ob.id}"][data-kfi="${d.idx}"]`);
       if (el) el.style.left = (nt * A.pps) + "px";
       moveHead();
@@ -750,7 +1019,7 @@
       const r = wrap.getBoundingClientRect();
       const x = e.clientX - r.left + wrap.scrollLeft - 86 - PAD;
       if (A.playing) stop(false);
-      A.t = clamp(Math.round(x / A.pps * 1000) / 1000, 0, timelineLen());
+      A.t = snapTime(clamp(Math.round(x / A.pps * 1000) / 1000, 0, timelineLen()), e); A.live = null;
       poseAll(A.t); moveHead();
       return;
     }
@@ -801,8 +1070,12 @@
     if (d.ghost) d.ghost.remove();
     root.querySelectorAll(".blkScript.drop").forEach((z) => z.classList.remove("drop"));
     if (d.kind === "key") {
-      if (!d.moved) { A.kf = { oid: d.ob.id, idx: d.idx }; A.justDragged = false; }
-      else { A.justDragged = true; setTimeout(() => { A.justDragged = false; }, 0); }
+      // Selecting a keyframe also moves the playhead to it, so the canvas shows that keyframe
+      // and any move or value change applies to it (like Figma and CapCut).
+      const f = d.ob.motion.frames[d.idx];
+      if (!d.moved) { A.kf = { oid: d.ob.id, idx: d.idx }; A.showKey = true; A.justDragged = false; }
+      else { A.kf = { oid: d.ob.id, idx: d.idx }; A.showKey = true; A.justDragged = true; setTimeout(() => { A.justDragged = false; }, 0); }
+      if (f) { if (A.playing) stop(false); A.t = f.t; A.live = null; poseAll(A.t); }
       return draw();
     }
     if (d.kind === "head") return;
