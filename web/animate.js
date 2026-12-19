@@ -17,6 +17,7 @@
     kf: null,          // { oid, idx } the selected keyframe
     script: null,      // index of the script that taps add blocks to
     justDragged: false, lastSel: undefined, css: false,
+    gifFps: 12, gifScale: 1, gifLoop: true,
   };
   let root = null;
   let drag = null;
@@ -199,6 +200,49 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     R.flash("Video saved as animation.webm.");
   }
+  // Export GIF: the same frames as the video, one per 1/fps second, packed by gif.js (216-colour palette).
+  async function exportGif() {
+    if (!window.RayGif) return R.flash("GIF export is not available here.");
+    const fr = S.objects.find((q) => q.type === "frame");
+    const sc = A.gifScale || 1;
+    const W = Math.round((fr ? fr.w : 390) * sc), H = Math.round((fr ? fr.h : 844) * sc);
+    const X0 = fr ? fr.x : 0, Y0 = fr ? fr.y : 0, FW = fr ? Math.round(fr.w) : 390, FH = fr ? Math.round(fr.h) : 844;
+    const total = Math.max(0.5, timelineLen());
+    let fps = A.gifFps || 12;
+    if (total * fps > 300) fps = Math.max(4, Math.floor(300 / total)); // keep the file a sensible size
+    const n = Math.max(2, Math.ceil(total * fps));
+    if (A.playing) stop(false);
+    const wasPreview = S.preview;
+    S.preview = true; R.drawWorld();
+    const world = document.getElementById("world");
+    const cvs = document.createElement("canvas"); cvs.width = W; cvs.height = H;
+    const ctx = cvs.getContext("2d", { willReadFrequently: true });
+    const frames = [];
+    R.flash("Making GIF…");
+    try {
+      for (let i = 0; i < n; i++) {
+        poseAll(i / fps);
+        const clone = world.cloneNode(true); clone.removeAttribute("transform");
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${FW}" height="${FH}" viewBox="${X0} ${Y0} ${FW} ${FH}">${new XMLSerializer().serializeToString(clone)}</svg>`;
+        const img = new Image();
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+        await img.decode();
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, H);
+        ctx.drawImage(img, 0, 0, W, H);
+        frames.push(ctx.getImageData(0, 0, W, H).data);
+      }
+      const bytes = window.RayGif.encode(frames, W, H, Math.max(1, Math.round(100 / fps)), A.gifLoop);
+      const url = URL.createObjectURL(new Blob([bytes], { type: "image/gif" }));
+      const a = document.createElement("a"); a.href = url; a.download = "animation.gif";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      R.flash("GIF saved as animation.gif (" + n + " frames, " + fps + " fps" + (A.gifLoop ? ", loops" : "") + ").");
+    } catch (err) {
+      R.flash("Could not make the GIF. Try a smaller size or a shorter animation.");
+    } finally {
+      S.preview = wasPreview; R.drawWorld(); poseAll(A.t);
+    }
+  }
   function applyPreset(name) {
     const o = selObj(); const P = MOTION_PRESETS[name];
     if (!o || !P) return R.flash("Select an element first.");
@@ -269,6 +313,7 @@
       R.applyPose(node, poseOf(o, t));
     });
     syncSel();
+    if (A.open && !S.preview) R.reorderWorld(tOfA);
   }
   // Any change to keys or blocks: save, and mark the canvas CSS for a rebuild (done once, on the next refresh).
   function touch() { A.css = true; R.scheduleSave(); }
@@ -367,7 +412,7 @@
     normalize(o);
     t = Math.max(0, Math.round(t * fps) / fps);
     if (t > m.dur) m.dur = t;
-    const vals = { x: v.x, y: v.y, w: v.w, h: v.h, rot: v.rot, op: v.op, fill: v.fill, rx: v.rx };
+    const vals = { x: v.x, y: v.y, w: v.w, h: v.h, rot: v.rot, op: v.op, fill: v.fill, rx: v.rx, rX: v.rX || 0, rY: v.rY || 0, dep: v.dep || 0 };
     let idx = m.frames.findIndex((f) => Math.abs(f.t - t) < 1e-6);
     if (idx < 0) {
       m.frames.push({ t, ...vals });
@@ -494,6 +539,41 @@
     softRefresh();
   }
 
+  // ---------- layers while Animate is open: the change is stored on the key at the playhead ----------
+  // The element's real layer (its place in the Layers list) is not changed.
+  const tOfA = (o) => (o.motion ? timeOf(o, A.t) : A.t);
+  function setLayerAt(o, z) {
+    R.pushHistory();
+    ensureMotion(o);
+    normalize(o);
+    const t = Math.round(A.t * fpsOf(o)) / fpsOf(o);
+    let idx = keyIndexAt(o, t);
+    if (idx < 0) idx = setKeyAt(o, t, snapshotAt(o, t));
+    o.motion.frames[idx].z = z;
+    A.kf = { oid: o.id, idx }; A.showKey = true; A.live = null;
+    touch();
+    draw();
+    poseAll(A.t);
+  }
+  R.hooks.afterDraw = () => { if (A.open && !S.preview) poseAll(A.t); };
+  R.hooks.layerOrder = () => (A.open ? R.rootsInOrder(tOfA).concat(S.objects.filter((o) => o.parentId)) : S.objects);
+  R.hooks.layerMove = (o, delta) => {
+    if (!A.open) return false;
+    const list = R.rootsInOrder(tOfA), pos = list.indexOf(o);
+    if (pos < 0) return true;
+    const nb = list[pos + delta];
+    if (nb) setLayerAt(o, R.orderKey(nb, tOfA(nb)) + (delta > 0 ? 0.5 : -0.5));
+    return true;
+  };
+  R.hooks.layerDrop = (id, overId) => {
+    if (!A.open) return false;
+    const o = S.objects.find((q) => q.id === id), ov = S.objects.find((q) => q.id === overId);
+    if (!o || !ov || o.parentId || ov.parentId) return false;
+    const ko = R.orderKey(ov, tOfA(ov)), km = R.orderKey(o, tOfA(o));
+    setLayerAt(o, ko + (ko > km ? 0.5 : -0.5));
+    return true;
+  };
+
   // ---------- blocks: scripts compile to triggers ----------
   function screenIdOf(v) {
     const s = screenList().find((x) => String(x.id) === String(v));
@@ -594,7 +674,12 @@
       <button class="apBtn" style="flex:1" data-ap="pasteanim"${dis(o && animClip)}>Paste animation</button>
       <button class="apBtn" style="flex:1" data-ap="css"${dis(has)}>Copy as CSS</button>
       <button class="apBtn" style="flex:1" data-ap="json"${dis(has)}>Copy as JSON</button>
-      <button class="apBtn" style="flex:1" data-ap="video">Record video</button></div>`;
+      <button class="apBtn" style="flex:1" data-ap="video">Record video</button></div>
+      <div class="wide" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <label class="apLab">GIF speed <select data-gif="fps">${[8, 12, 15, 24].map((v) => `<option value="${v}"${A.gifFps === v ? " selected" : ""}>${v} fps</option>`).join("")}</select></label>
+      <label class="apLab">Size <select data-gif="scale">${[[0.5, "50%"], [1, "100%"]].map(([v, l]) => `<option value="${v}"${A.gifScale === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="apLab"><input type="checkbox" data-gif="loop"${A.gifLoop ? " checked" : ""}> Loop</label>
+      <button class="apBtn" style="flex:1" data-ap="gif">Export GIF</button></div>`;
   }
   function presetRow() {
     return '<div class="apRow apPresetRow">' + Object.entries(MOTION_PRESETS).map(([k, v]) => `<button class="apChip" data-mpreset="${k}">${v.label}</button>`).join("") + "</div>";
@@ -604,6 +689,7 @@
     const nav = `<div class="wide" style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="apBtn" style="flex:1" data-ap="opengraph">Curve graph</button>
       <button class="apBtn" style="flex:1" data-ap="openblocks">Tap / swipe actions</button>
+      <button class="apBtn" style="flex:1" data-ap="openlayers">Layers</button>
       <button class="apBtn" style="flex:1" data-ap="rewind">Back to start</button></div>
       <div class="wide" style="display:flex;gap:6px"><button class="apBtn" style="flex:1" data-ap="stepback">◀ Frame</button><button class="apBtn" style="flex:1" data-ap="stepfwd">Frame ▶</button>
       <button class="apBtn" style="width:44px" data-ap="zoomout">−</button><button class="apBtn" style="width:44px" data-ap="zoomin">+</button></div>${extraRow()}`;
@@ -670,6 +756,9 @@
           <label>Width<input type="number" step="1" min="1" data-kff="w" value="${Math.round(fa.w)}"></label>
           <label>Height<input type="number" step="1" min="1" data-kff="h" value="${Math.round(fa.h)}"></label>
           <label>Rotate (°)<input type="number" step="1" data-kff="rot" value="${Math.round(fa.rot)}"></label>
+          <label>Tilt X (°)<input type="number" step="1" data-kff="rX" value="${Math.round(fa.rX || 0)}"></label>
+          <label>Tilt Y (°)<input type="number" step="1" data-kff="rY" value="${Math.round(fa.rY || 0)}"></label>
+          <label>Depth (px)<input type="number" step="1" data-kff="dep" value="${Math.round(fa.dep || 0)}"></label>
           <label>Opacity %<input type="number" step="1" data-kff="op" value="${Math.round(fa.op)}"></label>
           ${fa.fill ? `<label>Colour<input type="color" data-kff="fill" value="${fa.fill}"></label>` : ""}
           ${ob.type === "rect" ? `<label>Corner radius<input type="number" step="1" min="0" data-kff="rx" value="${Math.round(fa.rx || 0)}"></label>` : ""}
@@ -741,18 +830,27 @@
     });
     return h;
   }
+  // Layers while Animate is open: the same stacking the playback uses at the playhead. Up/down change the key here only.
+  function layersHTML() {
+    const list = R.rootsInOrder(tOfA).slice().reverse(); // top first, like the Layers sheet
+    const sel = selObj();
+    const rows = list.map((o) => `<li class="apLyr${sel && sel.id === o.id ? " on" : ""}" data-aplyr="${o.id}"><span>${esc(nameOf(o))}</span>` +
+      `<span class="apLyrBtns"><button data-lyr="${o.id}" data-d="1" aria-label="Move up">▲</button><button data-lyr="${o.id}" data-d="-1" aria-label="Move down">▼</button></span></li>`).join("");
+    return `<p class="apHint">Changes here apply to this animation only, from the playhead time. Your real layer order is not changed.</p>` +
+      `<ul class="apLyrList">${rows || '<li class="apHint">No layers yet</li>'}</ul>`;
+  }
   function draw() {
     if (!A.open || !root) return;
     flushCss();
     root.querySelector("#apScreen").textContent = [screenName(), (selObj() ? nameOf(selObj()) : "")].filter(Boolean).join(" · ");
     root.querySelector("#apMore").classList.toggle("hidden", !A.more);
     if (A.more) root.querySelector("#apMore").innerHTML = moreHTML();
-    const tabs = [["timeline", "Timeline"], ["graph", "Graph"], ["blocks", "Blocks"]];
+    const tabs = [["timeline", "Timeline"], ["graph", "Graph"], ["blocks", "Blocks"], ["layers", "Layers"]];
     root.querySelector("#apTabs").innerHTML = A.tab === "timeline" ? "" : `<button data-aptab="timeline" class="on">← Timeline</button>` + tabs.filter(([k]) => k !== "timeline" && k !== A.tab).map(([k, l]) => `<button data-aptab="${k}">${l}</button>`).join("");
     root.querySelector("#apTabs").hidden = A.tab === "timeline";
     const body = root.querySelector("#apBody");
     const keep = body.scrollTop;
-    body.innerHTML = A.tab === "graph" ? graphHTML() : A.tab === "blocks" ? blocksHTML() : timelineHTML();
+    body.innerHTML = A.tab === "graph" ? graphHTML() : A.tab === "blocks" ? blocksHTML() : A.tab === "layers" ? layersHTML() : timelineHTML();
     body.scrollTop = keep;
     const tlw = root.querySelector("#apTlWrap");
     if (tlw && A.tab === "timeline") tlw.scrollLeft = Math.max(0, A.t * A.pps - 120);
@@ -809,6 +907,9 @@
     const blockScript = t.closest(".blkScript");
     if (blockScript && !t.closest("select,input,button")) A.script = Number(blockScript.dataset.script);
 
+    const lyrBtn = t.closest("[data-lyr]"), lyrRow = t.closest("[data-aplyr]");
+    if (lyrBtn) { const lo = S.objects.find((q) => q.id === Number(lyrBtn.dataset.lyr)); if (lo) R.hooks.layerMove(lo, Number(lyrBtn.dataset.d)); return draw(); }
+    if (lyrRow) return selectChip(Number(lyrRow.dataset.aplyr));
     if (tab) { A.tab = tab.dataset.aptab; return draw(); }
     if (chip) return selectChip(Number(chip.dataset.apsel));
     if (pal) {
@@ -870,6 +971,7 @@
         o.motion.mode = next; o.motion.loop = next !== "once"; touch(); stop(false); return draw();
       }
       case "openblocks": A.tab = "blocks"; A.more = false; return draw();
+      case "openlayers": A.tab = "layers"; A.more = false; return draw();
       case "stepback": return stepFrame(-1);
       case "stepfwd": return stepFrame(1);
       case "zoomin": A.pps = clamp(A.pps * 1.25, 40, 320); return draw();
@@ -890,6 +992,7 @@
       case "css": return copyCSS();
       case "json": return copyJSON();
       case "video": return recordVideo();
+      case "gif": return exportGif();
       case "solo": {
         A.solo = !A.solo;
         R.drawWorld(); poseAll(A.t); draw();
@@ -904,6 +1007,12 @@
   }
   function onChange(e) {
     const t = e.target;
+    if (t.dataset.gif !== undefined) {
+      if (t.dataset.gif === "fps") A.gifFps = Number(t.value);
+      if (t.dataset.gif === "scale") A.gifScale = Number(t.value);
+      if (t.dataset.gif === "loop") A.gifLoop = t.checked;
+      return;
+    }
     if (t.dataset.kff !== undefined) return setKeyField(t.dataset.kff, t.value);
     if (t.dataset.mo !== undefined) {
       const o = selObj(); if (!o || !R.hasMotion(o)) return;

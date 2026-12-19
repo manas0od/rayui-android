@@ -128,6 +128,7 @@
           <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h6"/></svg><span>Elements</span>
         </button>
         <div id="elMenu" class="menu grid hidden">
+          <button data-action="duplicate">Duplicate</button>
           <button data-el="button">Button</button><button data-el="input">Text input</button>
           <button data-el="textarea">Text area</button><button data-el="checkbox">Checkbox</button>
           <button data-el="switch">Switch</button><button data-el="select">Dropdown</button>
@@ -219,11 +220,32 @@
     </div>
   </div>
 
+  <div id="imageModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="imgTitle">
+    <div class="modalCard tall">
+      <div class="modalGrab"></div><p class="eyebrow">YOUR DESIGN</p><h2 id="imgTitle">Export images</h2>
+      <p id="imgMsg" class="muted"></p>
+      <label class="fld">What to export<select id="imgScope"><option value="screen">Whole screen</option><option value="sel">Selected element</option></select></label>
+      <label class="fld">Format<select id="imgFormat"><option value="png">PNG</option><option value="jpg">JPG</option><option value="svg">SVG</option></select></label>
+      <label class="fld">Size<select id="imgScale"><option value="1">1x</option><option value="2" selected>2x</option><option value="3">3x</option></select></label>
+      <label class="fld">Suffix added to the file name (optional)<input id="imgSuffix" type="text" maxlength="30" placeholder="e.g. -active" autocomplete="off"></label>
+      <div class="btnRow"><button class="primary" data-action="imgdownload">Download</button><button data-action="imgaddsetting">Add to bulk list</button></div>
+      <p class="eyebrow">BULK LIST</p>
+      <ul id="imgList" class="imgList"></ul>
+      <div class="btnRow"><button data-action="imgbulk">Export bulk list</button></div>
+      <button class="secondaryButton" data-action="imgclose">Close</button>
+    </div>
+  </div>
+
   <div id="exportModal" class="modal hidden">
     <div class="modalCard tall">
       <div class="modalGrab"></div><p class="eyebrow">YOUR DESIGN</p><h2>Export</h2>
       <p id="exportMsg" class="muted"></p>
       <div class="btnRow"><button class="primary" data-action="exportcopy">Copy code</button><button data-action="exportpreview">Preview</button><button data-action="exportdownload">Download</button></div>
+      <div class="btnRow"><button data-action="exportimage">Images (PNG, JPG, SVG)</button></div>
+      <p class="eyebrow">PROJECT FILES</p>
+      <label class="fld">What to download<select id="projFormat"><option value="flutter">Flutter project ZIP: lib/, pubspec.yaml, SVG assets</option><option value="tailwind">Tailwind project ZIP: index.html, Screens.jsx, tailwind.config.js, SVG assets</option><option value="compose">Jetpack Compose ZIP: Screens.kt, Colors.kt, SVG assets</option><option value="pdf">PDF: one page per screen</option><option value="page">One HTML file (CSS and JS inside)</option><option value="css">CSS file only</option><option value="js">JavaScript file only</option><option value="web">Web project ZIP: HTML, CSS, JS and SVG assets</option><option value="tokens">Design tokens ZIP: CSS variables, Tailwind theme, tokens.json</option></select></label>
+      <div class="btnRow"><button class="primary" data-action="projdownload">Download</button></div>
+      <p id="projMsg" class="muted"></p>
       <textarea id="exportCode" rows="8" readonly></textarea>
       <iframe id="exportPreview" class="hidden" sandbox="" title="Export preview"></iframe>
       <button class="secondaryButton" data-action="exportclose">Close</button>
@@ -291,6 +313,7 @@
   <input id="restoreInput" type="file" accept=".json,application/json" hidden>
   <script src="model3d.js"></script>
   <script src="app.js"></script>
+  <script src="gif.js"></script>
   <script src="animate.js"></script>
 </body>
 </html>

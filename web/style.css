@@ -588,3 +588,14 @@ summary{cursor:pointer;font-weight:650;font-size:12px;padding:10px 0}
 .apTop .apKeyBtn{width:44px;min-width:44px;height:40px;flex:0 0 auto}
 .apTop .apEye{width:40px}
 .apTime{font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Animate: Layers tab */
+.apLyrList{list-style:none;margin:0;padding:0}
+.apLyr{display:flex;justify-content:space-between;align-items:center;min-height:44px;border-bottom:1px solid var(--line,#e6e3ef);padding:0 4px}
+.apLyr.on{color:var(--accent,#ff6b57);font-weight:600}
+.apLyrBtns{display:flex;gap:6px}
+.apLyrBtns button{min-width:44px;min-height:36px;border:1px solid var(--line,#e6e3ef);border-radius:9px;background:#fff}
+
+/* Image export */
+.imgList{list-style:none;margin:0 0 10px;padding:0;max-height:30vh;overflow:auto}
+.imgList li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line,#e6e3ef);font-size:13px}

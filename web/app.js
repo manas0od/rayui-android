@@ -17,7 +17,7 @@
   const ACCENT = "#ff6b57";
 
   const TOOL_HINTS = {
-    select: "Click to select. Drag to move. Drag handles to resize.",
+    select: "Click to select. Drag a screen corner to move that screen. Drag on empty space to select.",
     ngon: "Tap the center, then tap a corner. Then pick the number of sides.",
     rect: "Drag on the canvas to draw a rectangle.",
     ellipse: "Drag on the canvas to draw a circle or oval. Drag the centre dot outward to cut a hole (donut).",
@@ -791,19 +791,19 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   // offsets from the base position; they are converted when read.
   // A solid colour (not a gradient) and a rectangle's corner radius can be animated too.
   const solidOf = (o) => (!o.grad && /^#[0-9a-f]{6}$/i.test(o.fill || "") ? o.fill : null);
-  const absOf = (o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot || 0, op: 100, fill: solidOf(o), rx: o.type === "rect" ? (o.rx || 0) : undefined });
+  const absOf = (o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot || 0, op: 100, fill: solidOf(o), rx: o.type === "rect" ? (o.rx || 0) : undefined, rX: o.rotX || 0, rY: o.rotY || 0, dep: o.depth || 0 });
   const lerpHex = (c1, c2, e) => { const p = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); const A1 = p(c1), B1 = p(c2); return "#" + A1.map((v, i) => Math.round(v + (B1[i] - v) * e).toString(16).padStart(2, "0")).join(""); };
   const frameAbs = (o, f) => {
     if (f.x !== undefined) return f;
     const k = (f.scale ?? 100) / 100;
-    return { t: f.t, ease: f.ease, x: o.x + (f.dx || 0), y: o.y + (f.dy || 0), w: o.w * k, h: o.h * k, rot: (o.rot || 0) + (f.rot || 0), op: f.op ?? 100, fill: undefined, rx: undefined };
+    return { t: f.t, ease: f.ease, x: o.x + (f.dx || 0), y: o.y + (f.dy || 0), w: o.w * k, h: o.h * k, rot: (o.rot || 0) + (f.rot || 0), op: f.op ?? 100, fill: undefined, rx: undefined, rX: o.rotX || 0, rY: o.rotY || 0, dep: o.depth || 0 };
   };
   // The element's real values at time t (t already adjusted for delay and looping).
   function absAt(o, t) {
     const m = o.motion;
-    const fr = (m && m.frames || []).map((f) => frameAbs(o, f)).sort((p, q) => p.t - q.t);
+    const fr = (m && m.frames || []).map((f) => ({ rX: 0, rY: 0, dep: 0, ...frameAbs(o, f) })).sort((p, q) => p.t - q.t);
     if (!fr.length) return absOf(o);
-    const keep = (q) => ({ x: q.x, y: q.y, w: q.w, h: q.h, rot: q.rot, op: q.op, fill: q.fill, rx: q.rx });
+    const keep = (q) => ({ x: q.x, y: q.y, w: q.w, h: q.h, rot: q.rot, op: q.op, fill: q.fill, rx: q.rx, rX: q.rX, rY: q.rY, dep: q.dep });
     if (t <= fr[0].t) return keep(fr[0]);
     const last = fr[fr.length - 1];
     if (t >= last.t) return keep(last);
@@ -812,14 +812,49 @@ Exports that use these fonts link them from Google Fonts at view time.`;
       if (t >= p.t && t <= q.t) {
         const span = q.t - p.t, e = easeOf(p.ease || m.ease)(span > 0 ? (t - p.t) / span : 1), L = (k) => p[k] + (q[k] - p[k]) * e;
         const colour = typeof p.fill === "string" && typeof q.fill === "string" ? lerpHex(p.fill, q.fill, e) : p.fill;
-        return { x: L("x"), y: L("y"), w: L("w"), h: L("h"), rot: L("rot"), op: L("op"), fill: colour, rx: p.rx != null && q.rx != null ? L("rx") : p.rx };
+        return { x: L("x"), y: L("y"), w: L("w"), h: L("h"), rot: L("rot"), op: L("op"), fill: colour, rx: p.rx != null && q.rx != null ? L("rx") : p.rx, rX: L("rX"), rY: L("rY"), dep: L("dep") };
       }
     }
     return absOf(o);
   }
   // Turns real values into what the canvas needs: move the centre, scale each side, turn relative to the base.
+  // ---------- 3D tilt (projected, SVG-safe) ----------
+  // Objects carry rotX / rotY (tilt, degrees) and depth (px, positive = nearer). A frame's perspective is the
+  // distance to the viewer (default 800 px). The shape is drawn flat; its corners are projected and the result is
+  // applied as one matrix (a local affine fit at the centre), so it works in the SVG canvas.
+  const D2R = Math.PI / 180;
+  function frameAt(o) {
+    const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+    return state.objects.find((f) => f !== o && f.type === "frame" && cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + (f.viewH || f.h)) || null;
+  }
+  function perspOf(o) { const fr = frameAt(o); return fr && fr.persp ? fr.persp : 800; }
+  function matrix3D(o, a) {
+    const fr = frameAt(o), persp = perspOf(o);
+    const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+    const F = fr ? { x: fr.x + fr.w / 2, y: fr.y + (fr.viewH || fr.h) / 2 } : { x: cx, y: cy };
+    const cX = Math.cos((a.rX || 0) * D2R), sX = Math.sin((a.rX || 0) * D2R);
+    const cY = Math.cos((a.rY || 0) * D2R), sY = Math.sin((a.rY || 0) * D2R);
+    const P = (u, v) => {
+      const y1 = v * cX, z1 = v * sX;            // tilt about X
+      const x2 = u * cY + z1 * sY, z2 = -u * sY + z1 * cY; // tilt about Y
+      const zz = z2 + (a.dep || 0);
+      const s = persp / Math.max(persp - zz, persp * 0.05);
+      return [F.x + (cx - F.x + x2) * s, F.y + (cy - F.y + y1) * s];
+    };
+    const p0 = P(0, 0), px = P(1, 0), py = P(0, 1);
+    return [px[0] - p0[0], px[1] - p0[1], py[0] - p0[0], py[1] - p0[1], p0[0], p0[1]];
+  }
+  function needs3D(o) {
+    if (o.rotX || o.rotY || o.depth) return true;
+    const m = o.motion;
+    return !!(m && m.frames && m.frames.some((f) => f.rX || f.rY || f.dep));
+  }
+  function transform3DCSS(o, a) {
+    const P = perspOf(o);
+    return `perspective(${P}px) rotateX(${a.rX || 0}deg) rotateY(${a.rY || 0}deg) translateZ(${a.dep || 0}px)`;
+  }
   function poseFromAbs(o, a) {
-    return { dx: (a.x + a.w / 2) - (o.x + o.w / 2), dy: (a.y + a.h / 2) - (o.y + o.h / 2), rot: (a.rot || 0) - (o.rot || 0), sx: a.w / (o.w || 1), sy: a.h / (o.h || 1), op: a.op, fill: a.fill, rx: a.rx };
+    return { dx: (a.x + a.w / 2) - (o.x + o.w / 2), dy: (a.y + a.h / 2) - (o.y + o.h / 2), rot: (a.rot || 0) - (o.rot || 0), sx: a.w / (o.w || 1), sy: a.h / (o.h || 1), op: a.op, fill: a.fill, rx: a.rx, m3: matrix3D(o, a), t3: [a.rX || 0, a.rY || 0, a.dep || 0] };
   }
   const poseFor = (o, t) => poseFromAbs(o, absAt(o, t));
   const snapT = (m, t) => Math.round(Math.round(clamp(t, 0, m.dur) * (m.fps || 12)) / (m.fps || 12) * 1000) / 1000;
@@ -868,8 +903,35 @@ Exports that use these fonts link them from Google Fonts at view time.`;
       if (f && f !== "none" && f !== "transparent" && !/url\(/.test(f)) el.style.fill = p.fill;
     });
     if (p.rx != null) [node, ...node.querySelectorAll("rect")].forEach((r) => { if (r.tagName && r.tagName.toLowerCase() === "rect") r.style.rx = p.rx + "px"; });
+    const inner3 = node.querySelector && node.querySelector("[data-m3]");
+    if (inner3 && p.m3) inner3.setAttribute("transform", `matrix(${p.m3.map((v) => v.toFixed(3)).join(",")})`);
   }
   const nodeOf = (id) => world.querySelector(`[data-id="${id}"]`);
+  // ---------- layer order during animation ----------
+  // A keyframe can hold a layer value "z" (set from the Layers panel while Animate is open). Playback orders the
+  // top-level objects by that value, or by their normal position when no value is set. The normal order is untouched.
+  function layerKeyAt(o, t) {
+    const m = o.motion; if (!m || !m.frames) return null;
+    let v = null;
+    m.frames.slice().sort((a, b) => a.t - b.t).forEach((f) => { if (f.z != null && f.t <= t + 1e-9) v = f.z; });
+    return v;
+  }
+  function orderKey(o, t) { const z = layerKeyAt(o, t); return z != null ? z : state.objects.indexOf(o); }
+  // tOf(o) gives the local animation time of each object
+  function rootsInOrder(tOf) {
+    return state.objects.filter((o) => !o.parentId)
+      .map((o, i) => ({ o, k: orderKey(o, tOf(o)), i }))
+      .sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.o);
+  }
+  function reorderWorld(tOf) {
+    const nodes = rootsInOrder(tOf).map((o) => nodeOf(o.id)).filter(Boolean);
+    const first = nodes.find((n) => n.parentNode === world);
+    if (!first) return;
+    const mark = document.createComment("");
+    world.insertBefore(mark, first);
+    nodes.forEach((n) => world.insertBefore(n, mark));
+    mark.remove();
+  }
   // While the timeline section is open, the selected element shows its pose at the playhead (display only, never saved).
   function applyLivePose(o) {
     if (!hasMotion(o) || !openSec.mo || state.preview) return;
@@ -887,26 +949,49 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     node.style.animation = motionRunCSS(o);
     return playsForever(o.motion) ? 0 : (o.motion.dur + (o.motion.delay || 0)) * 1000;
   }
+  // The normal position of an object within its own list (the screen's list, or the editor's list).
+  function localIdx(o) {
+    const list = state.objects.includes(o) ? state.objects : ((state.screens || []).map((s) => s.objects).find((a) => a && a.includes(o)) || []);
+    return list.indexOf(o);
+  }
+  // Export: when any layer value exists, every top-level element gets a base z-index from its normal place.
+  function zBaseCSS() {
+    const scr = state.screens || [];
+    const anyZ = scr.some((sc) => sc.objects.some((o) => o.motion && o.motion.frames && o.motion.frames.some((f) => f.z != null)));
+    let out = anyZ ? scr.map((sc) => sc.objects.map((o, i) => (o.parentId ? "" : `#e${o.id}{z-index:${1000 + 2 * i}}`)).join("")).join("\n") : "";
+    // Tilt that is not keyed: a plain transform on the element (keyed tilt comes from the keyframes).
+    out += scr.map((sc) => sc.objects.map((o) => (o.parentId || !needs3D(o) || (o.motion && o.motion.frames && o.motion.frames.length) ? "" : `#e${o.id}{transform:${transform3DCSS(o, { rX: o.rotX, rY: o.rotY, dep: o.depth })}}`)).join("")).join("\n");
+    return out;
+  }
   function motionCSS(objs) {
     return objs.filter((o) => o.motion && o.motion.frames && o.motion.frames.length >= 1).map((o) => {
       const m = o.motion;
       const cssEase = (n) => (n === "hold" ? "step-end" : /^cubic-bezier\(/.test(n || "") ? n : "");
       const pose = (f) => {
         const p = poseFromAbs(o, frameAbs(o, f));
-        return `transform:translate(${p.dx}px,${p.dy}px) rotate(${p.rot}deg) scale(${p.sx},${p.sy});opacity:${p.op / 100}` +
+        const t3 = p.t3 && (p.t3[0] || p.t3[1] || p.t3[2]) ? " " + transform3DCSS(o, { rX: p.t3[0], rY: p.t3[1], dep: p.t3[2] }) : "";
+        return `transform:translate(${p.dx}px,${p.dy}px) rotate(${p.rot}deg) scale(${p.sx},${p.sy})${t3};opacity:${p.op / 100}` +
           (p.fill ? `;background-color:${p.fill}` : "") + (p.rx != null ? `;border-radius:${p.rx}px` : "");
       };
       const frames = m.frames.slice().sort((a, b) => a.t - b.t);
       const first = frames[0], last = frames[frames.length - 1];
+      // Layer values: a jump in z-index at the key (old value held up to the key, then the new one).
+      const hasZ = !o.parentId && frames.some((f) => f.z != null);
+      const zn = (v) => 1000 + Math.round(v * 2);
+      const zs = (v) => (hasZ ? `;z-index:${zn(v)}` : "");
+      let zc = hasZ ? localIdx(o) : 0;
       // Hold the first pose before the first key and the last pose after the last key. Without the 0% and 100%
       // stops, the browser animates back to the untransformed element after the last key.
       let steps = "";
-      if (first.t > 0) steps += `0%{${pose(first)}}`;
+      if (first.t > 0) steps += `0%{${pose(first)}${zs(zc)}}`;
       steps += frames.map((f, i) => {
+        const pc = Math.round(clamp(f.t / m.dur, 0, 1) * 1000) / 10;
         const ez = i < frames.length - 1 ? cssEase(f.ease) : "";
-        return `${Math.round(clamp(f.t / m.dur, 0, 1) * 1000) / 10}%{${pose(f)}${ez ? `;animation-timing-function:${ez}` : ""}}`;
+        let out = "";
+        if (hasZ && f.z != null && f.z !== zc) { out += `${pc}%{${pose(f)}${zs(zc)}}`; zc = f.z; }
+        return out + `${pc}%{${pose(f)}${zs(zc)}${ez ? `;animation-timing-function:${ez}` : ""}}`;
       }).join("");
-      if (last.t < m.dur) steps += `100%{${pose(last)}}`;
+      if (last.t < m.dur) steps += `100%{${pose(last)}${zs(zc)}}`;
       return `@keyframes uf-k${o.id}{${steps}}`;
     }).join("\n    ");
   }
@@ -1282,7 +1367,17 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     return out;
   }
 
+  let inExport = false; // true while an image is made: no editor decoration (bezel, notch, labels, badges)
+  // A 3D object: an outer group (the animation node) around a matrix group that holds the flat shape.
   function shapeSVG(o) {
+    const base = shape2D(o);
+    if (o.type === "frame" || !needs3D(o)) return base;
+    const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+    const inner = base.replace(`data-id="${o.id}"`, "");
+    const m = matrix3D(o, absOf(o)).map((v) => v.toFixed(3)).join(",");
+    return `<g data-id="${o.id}"><g data-m3="1" transform="matrix(${m})"><g transform="translate(${-cx} ${-cy})">${inner}</g></g></g>`;
+  }
+  function shape2D(o) {
     if (o.type === "group") {
       const vw = Math.max(1, o.viewW || o.w), vh = Math.max(1, o.viewH || o.h);
       const kids = groupChildren(o).filter(q => !state.preview || !state.hidden.has(q.id)).map(shapeSVG).join("");
@@ -1330,6 +1425,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     const op = o.opacity < 1 ? ` opacity="${o.opacity}"` : "";
     const id = `data-id="${o.id}"${op}${pv}`;
     const stroke = o.strokeWidth ? ` stroke="${esc(o.stroke)}" stroke-width="${o.strokeWidth}"${dashAttr(o)}` : "";
+    if (o.type === "frame" && inExport) return `<g ${id}><rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" rx="${o.radius || 0}" fill="${esc(o.fill)}"/></g>`;
     if (o.type === "frame") {
       const dev = o.device, r = o.radius || 0, vh = o.viewH || o.h;
       let deco = "";
@@ -1373,7 +1469,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
       const clip = o.rx ? `<clipPath id="cl${o.id}"><rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" rx="${o.rx}"/></clipPath>` : "";
       const cp = o.rx ? ` clip-path="url(#cl${o.id})"` : "";
       const bg = o.bg3d ? `<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" fill="${esc(o.bg3d)}"${cp}/>` : "";
-      const badge = state.preview ? "" : `<g pointer-events="none"><rect x="${o.x + 6}" y="${o.y + 6}" width="30" height="18" rx="9" fill="#ff6b57"/><text x="${o.x + 21}" y="${o.y + 19}" font-size="11" font-weight="700" text-anchor="middle" fill="#fff">3D</text></g>`;
+      const badge = (state.preview || inExport) ? "" : `<g pointer-events="none"><rect x="${o.x + 6}" y="${o.y + 6}" width="30" height="18" rx="9" fill="#ff6b57"/><text x="${o.x + 21}" y="${o.y + 19}" font-size="11" font-weight="700" text-anchor="middle" fill="#fff">3D</text></g>`;
       return `<g ${id}>${clip}<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" fill="transparent"/>${bg}<image href="${esc(o.poster || "")}" x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" preserveAspectRatio="xMidYMid meet"${cp}/>${badge}</g>`;
     }
     if (o.type === "chart") return `<g ${id}><rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" fill="transparent"/>${chartBody(o, o.x, o.y)}</g>`;
@@ -1592,6 +1688,50 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     render();
   }
 
+  // ---------- one canvas for all screens ----------
+  function shiftObj(o, dx, dy) {
+    if (o.points) o.points = o.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+    if (o.x != null) { o.x += dx; o.y += dy; }
+    if (o.motion && o.motion.frames) o.motion.frames.forEach((f) => { if (f.x != null) f.x += dx; if (f.y != null) f.y += dy; });
+    return o;
+  }
+  function screenBounds(sc) {
+    const fr = sc.objects.find((q) => q.type === "frame" && !q.parentId);
+    if (fr) return { x: fr.x, y: fr.y, w: fr.w, h: fr.h };
+    return imgBounds(sc.objects.filter((q) => !q.parentId));
+  }
+  // Corner handles on every screen: drag one to move that whole screen anywhere on the canvas.
+  function screenCornersSVG(k) {
+    const s = 12 * k;
+    return state.screens.map((sc) => {
+      const b = screenBounds(sc);
+      if (!b) return "";
+      return [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]].map(([x, y]) =>
+        `<rect data-scrcorner="${esc(sc.id)}" x="${x - s / 2}" y="${y - s / 2}" width="${s}" height="${s}" rx="${2 * k}" fill="#fff" stroke="#6366f1" stroke-width="${1.5 * k}" style="cursor:move"/>`).join("");
+    }).join("");
+  }
+  function activateScreen(sid) {
+    if (sid === state.activeScreen) return;
+    syncActive();
+    const sc = state.screens.find((x) => x.id === sid);
+    if (!sc) return;
+    state.activeScreen = sid; state.objects = sc.objects;
+    state.selectedId = null; state.selectedIds = []; state.draft = null;
+    history.past = []; history.future = [];
+  }
+  function selectInRect(a, b) {
+    const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+    if (x2 - x1 < 2 && y2 - y1 < 2) return;
+    const hit = (list) => list.filter((o) => { if (o.parentId) return false; const q = bbox(o); return q.x < x2 && q.x + q.w > x1 && q.y < y2 && q.y + q.h > y1; });
+    let list = hit(state.objects);
+    if (!list.length) {
+      const other = state.screens.find((s) => s.id !== state.activeScreen && hit(s.objects).length);
+      if (other) { activateScreen(other.id); list = hit(state.objects); }
+    }
+    state.selectedIds = list.map((o) => o.id);
+    state.selectedId = state.selectedIds[state.selectedIds.length - 1] ?? null;
+  }
+
   function drawWorld() {
     kfDynamic.textContent = customKF() + "\n" + motionCSS(state.objects);
     world.setAttribute("transform", `translate(${state.panX} ${state.panY}) scale(${state.zoom})`);
@@ -1614,12 +1754,19 @@ Exports that use these fonts link them from Google Fonts at view time.`;
         `<g clip-path="url(#vp)"><g id="scrollG" transform="translate(0 ${-state.scroll})">` +
         visibleObjs().filter((q) => q.type !== "frame" && !q.parentId).map(shapeSVG).join("") + `</g></g>`;
     } else {
-      const roots = visibleObjs().filter(q => !q.parentId);
-      html = roots.map(shapeSVG).join("");
+      html = state.screens.map((sc) => {
+        const list = sc.id === state.activeScreen ? visibleObjs() : sc.objects;
+        return list.filter((q) => !q.parentId).map(shapeSVG).join("");
+      }).join("");
+      html += screenCornersSVG(k);
     }
     if (state.preview) html += overlaysSVG();
     if (state.draft) html += draftSVG(k);
     if (cutLine) html += cutSVG(k);
+    if (drag && drag.mode === "marquee" && drag.active && drag.end) {
+      const x = Math.min(drag.start.x, drag.end.x), y = Math.min(drag.start.y, drag.end.y);
+      html += `<rect x="${x}" y="${y}" width="${Math.abs(drag.end.x - drag.start.x)}" height="${Math.abs(drag.end.y - drag.start.y)}" fill="rgba(99,102,241,.12)" stroke="#6366f1" stroke-width="${1 / state.zoom}" stroke-dasharray="${4 / state.zoom} ${3 / state.zoom}" pointer-events="none"/>`;
+    }
     if (state.ngon && state.ngon.length) html += dotsSVG(state.ngon, k);
     const sel = getSel();
     if (!state.preview) {
@@ -1627,6 +1774,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
       ids.forEach(id => { const so = state.objects.find(q => q.id === id); if (so) html += selectionSVG(so, k); });
     }
     world.innerHTML = html;
+    if (RayHooks.afterDraw) RayHooks.afterDraw();
     zoomLabel.textContent = Math.round(state.zoom * 100) + "%";
     layoutModels();
   }
@@ -1634,7 +1782,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   function renderLayers() {
     const row = (o, child=false) => `<li data-layer="${o.id}" class="${(state.selectedIds || []).includes(o.id) || o.id === state.selectedId ? "on" : ""}${child ? " layerChild" : ""}"><span>${child ? "↳ " : ""}${esc(o.type === "group" ? (o.name || `Group ${o.id}`) : labelOf(o))}</span><span class="grip" data-grip>&#8801;</span></li>`;
     const rows = [];
-    state.objects.slice().reverse().filter(o => !o.parentId).forEach(o => {
+    (RayHooks.layerOrder ? RayHooks.layerOrder() : state.objects).slice().reverse().filter(o => !o.parentId).forEach(o => {
       rows.push(row(o));
       if (o.type === "group") groupChildren(o).slice().reverse().forEach(c => rows.push(row(c,true)));
     });
@@ -1652,22 +1800,24 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   }
 
   function duplicateSelected() {
-    const o = getSel();
-    if (!o) return;
+    const ids = (state.selectedIds || []).length ? state.selectedIds.slice() : (state.selectedId != null ? [state.selectedId] : []);
+    const picked = ids.map((id) => state.objects.find((q) => q.id === id)).filter(Boolean);
+    const roots = picked.filter((o) => !(o.parentId && ids.includes(o.parentId)));
+    if (!roots.length) return;
     pushHistory();
-    const c = clone(o);
-    c.id = nextId++;
-    if (c.type === "poly") c.points = c.points.map((p) => ({ x: p.x + 16, y: p.y + 16 }));
-    else { c.x += 16; c.y += 16; }
-    state.objects.push(c);
-    if (isGroup(o)) {
-      state.objects.filter((q) => q.parentId === o.id).forEach((kid) => {
-        const k = clone(kid); k.id = nextId++; k.parentId = c.id;
-        if (k.type === "poly") k.points = k.points.map((p) => ({ x: p.x + 16, y: p.y + 16 })); else { k.x += 16; k.y += 16; }
-        state.objects.push(k);
-      });
-    }
-    state.selectedId = c.id;
+    const news = [];
+    roots.forEach((o) => {
+      const c = shiftObj(clone(o), 16, 16);
+      c.id = nextId++;
+      state.objects.push(c); news.push(c.id);
+      if (isGroup(o)) {
+        state.objects.filter((q) => q.parentId === o.id).forEach((kid) => {
+          const k = shiftObj(clone(kid), 16, 16); k.id = nextId++; k.parentId = c.id;
+          state.objects.push(k);
+        });
+      }
+    });
+    state.selectedIds = news; state.selectedId = news[news.length - 1];
     render();
   }
 
@@ -2023,6 +2173,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   function moveLayer(delta) {
     const o = getSel();
     if (!o) return;
+    if (RayHooks.layerMove && RayHooks.layerMove(o, delta)) return;
     const sib = state.objects.map((q, idx) => idx).filter((idx) => (state.objects[idx].parentId || null) === (o.parentId || null));
     const i = state.objects.indexOf(o);
     const pos = sib.indexOf(i), tpos = clamp(pos + delta, 0, sib.length - 1);
@@ -2082,13 +2233,14 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   }
 
   function fitView() {
-    if (!state.objects.length) {
+    const everything = state.screens.flatMap((s) => s.objects);
+    if (!everything.length) {
       state.zoom = 1; state.panX = 60; state.panY = 40;
       render();
       return;
     }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const o of state.objects) {
+    for (const o of everything) {
       const b = rbox(o);
       minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
       maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
@@ -2613,6 +2765,9 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     const t = templateData(kind);
     const objects = t.screens[0].objects;
     objects.forEach((o) => { o.id = nextId++; });
+    const others = state.screens.flatMap((s) => s.objects.filter((o) => !o.parentId));
+    const span = imgBounds(others), nb = imgBounds(objects.filter((o) => !o.parentId));
+    if (span && nb) objects.forEach((o) => shiftObj(o, span.x + span.w + 120 - nb.x, span.y - nb.y));
     const sc = { id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: "Screen " + (state.screens.length + 1), objects };
     state.screens.push(sc);
     switchScreen(sc.id);
@@ -2622,8 +2777,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     const bar = document.getElementById("screenBar");
     if (!bar) return;
     bar.classList.toggle("hidden", state.sheet !== "layers");
-    bar.innerHTML = state.screens.map((sc) =>
-      `<button class="chip${sc.id === state.activeScreen ? " on" : ""}" data-screen="${esc(sc.id)}">${esc(sc.name)}</button>`).join("") +
+    bar.innerHTML = `<span class="screenNow">Active: ${esc(curScreen() ? curScreen().name : "")}</span>` +
       `<button class="chip add" data-action="addscreen">+ Screen</button>` +
       `<div class="screenTools"><button data-action="renamescreen">Rename</button><button data-action="dupscreen">Duplicate</button>` +
       `<button data-action="screenleft">Move left</button><button data-action="screenright">Move right</button><button data-action="delscreen">Delete</button></div>`;
@@ -3028,6 +3182,550 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     exportMsg.textContent = title + " Copy it, or tap Download to save " + name + ".";
   }
 
+  // ---------- image export: PNG, JPG or SVG at 1x, 2x or 3x; bulk list per element ----------
+  const imgModal = document.getElementById("imageModal");
+  const IMG_MAX_PX = 16000000; // larger canvases are refused by most browsers
+  const imgMsg = () => document.getElementById("imgMsg");
+  function imgBounds(list) {
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    list.forEach((o) => { const b = bbox(o); x1 = Math.min(x1, b.x); y1 = Math.min(y1, b.y); x2 = Math.max(x2, b.x + b.w); y2 = Math.max(y2, b.y + b.h); });
+    if (!isFinite(x1)) return null;
+    return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
+  }
+  function elementTarget(o) {
+    const b = bbox(o);
+    return { name: labelOf(o), list: [o], b: { x: b.x, y: b.y, w: Math.max(1, b.w), h: Math.max(1, b.h) } };
+  }
+  // The active screen (its frame, or everything on it), or the selected element.
+  function imageTarget(scope) {
+    if (scope === "sel") { const o = getSel(); return o ? elementTarget(o) : null; }
+    const roots = visibleObjs().filter((o) => !o.parentId);
+    if (!roots.length) return null;
+    const fr = roots.find((o) => o.type === "frame");
+    return { name: currentName || "screen", list: roots, b: fr ? { x: fr.x, y: fr.y, w: fr.w, h: fr.viewH || fr.h } : imgBounds(roots) };
+  }
+  function imageSVG(t) {
+    const { x, y, w, h } = t.b;
+    inExport = true;
+    try {
+      return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${Math.round(w)}" height="${Math.round(h)}" viewBox="${x} ${y} ${w} ${h}">` +
+        t.list.map((o) => shapeSVG(o)).join("") + `</svg>`;
+    } finally { inExport = false; }
+  }
+  function rasterize(svg, w, h, scale, jpg) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+        const g = c.getContext("2d");
+        if (jpg) { g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height); }
+        g.drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("png"))), jpg ? "image/jpeg" : "image/png", 0.92);
+      };
+      img.onerror = () => reject(new Error("svg"));
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    });
+  }
+  // One file from a target and a settings object {format, scale, suffix}. Returns { name, blob }.
+  async function makeImage(t, cfg) {
+    const base = (t.name || "image").replace(/[\\/:*?"<>|\r\n\t]+/g, "-").trim() || "image";
+    const sc = Number(cfg.scale) || 1;
+    const autoSfx = cfg.format !== "svg" && sc > 1 ? `@${sc}x` : "";
+    const name = base + (cfg.suffix || autoSfx) + "." + cfg.format;
+    if (cfg.format === "svg") return { name, blob: new Blob([imageSVG(t)], { type: "image/svg+xml" }) };
+    let s = sc;
+    while (t.b.w * t.b.h * s * s > IMG_MAX_PX && s > 1) s -= 0.5;
+    return { name, blob: await rasterize(imageSVG(t), t.b.w, t.b.h, s, cfg.format === "jpg") };
+  }
+  function saveBlob(name, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function confirmDownload() {
+    return uiDialog({ title: "Download file", message: "Downloads crash Acode's built-in browser. Only continue if you opened this page in Chrome.", confirmText: "Continue" });
+  }
+  function imgConfig() {
+    return {
+      scope: document.getElementById("imgScope").value,
+      format: document.getElementById("imgFormat").value,
+      scale: Number(document.getElementById("imgScale").value),
+      suffix: document.getElementById("imgSuffix").value.trim()
+    };
+  }
+  function openImageModal() {
+    document.getElementById("exportModal").classList.add("hidden");
+    imgModal.classList.remove("hidden");
+    imgMsg().textContent = "Choose what to export. Select an element first to use it, or pick Whole screen.";
+    renderImgList();
+  }
+  async function imageDownload() {
+    const cfg = imgConfig(), t = imageTarget(cfg.scope);
+    if (!t) return (imgMsg().textContent = "Select an element first, or choose Whole screen.");
+    if (!(await confirmDownload())) return;
+    try { const out = await makeImage(t, cfg); saveBlob(out.name, out.blob); imgMsg().textContent = "Saved " + out.name + "."; }
+    catch (e) { imgMsg().textContent = "Could not make this image. Try a smaller size or another format."; }
+  }
+  function imgAddSetting() {
+    const cfg = imgConfig(), o = getSel();
+    if (!o) return (imgMsg().textContent = "Select an element first. Bulk settings belong to elements.");
+    pushHistory();
+    o.exports = (o.exports || []).concat([{ format: cfg.format, scale: cfg.scale, suffix: cfg.suffix }]);
+    scheduleSave(); renderImgList();
+    imgMsg().textContent = "Added to the bulk list.";
+  }
+  function renderImgList() {
+    const list = document.getElementById("imgList");
+    const rows = [];
+    state.objects.forEach((o) => (o.exports || []).forEach((c, i) => rows.push(
+      `<li><span>${esc(labelOf(o))} · ${c.format.toUpperCase()} ${c.scale}x${c.suffix ? " " + esc(c.suffix) : ""}</span><button data-imgdel="${o.id}:${i}">Remove</button></li>`)));
+    list.innerHTML = rows.join("") || `<li class="muted">Empty. Select an element, set the options, then tap Add to bulk list.</li>`;
+  }
+  document.getElementById("imgList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-imgdel]"); if (!b) return;
+    const [id, i] = b.dataset.imgdel.split(":").map(Number);
+    const o = state.objects.find((q) => q.id === id);
+    if (!o || !o.exports) return;
+    pushHistory(); o.exports.splice(i, 1); if (!o.exports.length) delete o.exports;
+    scheduleSave(); renderImgList();
+  });
+  async function imgBulk() {
+    const items = [];
+    state.objects.forEach((o) => (o.exports || []).forEach((c) => items.push({ o, c })));
+    if (!items.length) return (imgMsg().textContent = "The bulk list is empty.");
+    if (!(await confirmDownload())) return;
+    let n = 0;
+    for (const { o, c } of items) {
+      try { const out = await makeImage(elementTarget(o), c); saveBlob(out.name, out.blob); n++; await new Promise((r) => setTimeout(r, 400)); }
+      catch (e) { /* skip this one */ }
+    }
+    imgMsg().textContent = `Saved ${n} of ${items.length} files.`;
+  }
+
+  // ---------- project export: HTML, CSS, JS, SVG assets, design tokens ----------
+  function splitPage(html) {
+    const cssM = html.match(/<style>([\s\S]*?)<\/style>/), jsM = html.match(/<script>([\s\S]*?)<\/script>/);
+    const css = cssM ? cssM[1].replace(/^\n/, "") : "", js = jsM ? jsM[1].replace(/^\n/, "") : "";
+    let index = html;
+    if (cssM) index = index.replace(cssM[0], `<link rel="stylesheet" href="styles.css">`);
+    if (jsM) index = index.replace(jsM[0], `<script src="script.js"></script>`);
+    return { index, css, js };
+  }
+  // SVG files for the vector objects (icons, polygons, ellipses, arcs), one per object.
+  function assetFiles() {
+    const out = []; const used = new Set();
+    state.screens.forEach((sc) => sc.objects.forEach((o) => {
+      if (!["icon", "poly", "ellipse", "arc"].includes(o.type)) return;
+      let name = fileBase(labelOf(o)) + "-" + o.id; while (used.has(name)) name += "_"; used.add(name);
+      out.push({ name: "assets/" + name + ".svg", data: new TextEncoder().encode(imageSVG(elementTarget(o))) });
+    }));
+    return out;
+  }
+  function fileBase(s) { return (s || "project").replace(/[\\/:*?"<>|\r\n\t]+/g, "-").trim() || "project"; }
+  // Colours, radii, text sizes and fonts used in the project, named and sorted by how often they appear.
+  function collectTokens() {
+    const bag = { colors: new Map(), radii: new Map(), sizes: new Map(), fonts: new Map() };
+    const add = (m, v) => { if (v !== undefined && v !== null && v !== "") m.set(v, (m.get(v) || 0) + 1); };
+    state.screens.forEach((sc) => sc.objects.forEach((o) => {
+      [o.fill, o.stroke, o.color].forEach((c) => { if (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)) add(bag.colors, c.toLowerCase()); });
+      if (o.type === "rect" && o.rx) add(bag.radii, Math.round(o.rx));
+      if (o.fontSize) add(bag.sizes, Math.round(o.fontSize));
+      if (o.font) add(bag.fonts, o.font);
+    }));
+    const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
+    return {
+      colors: top(bag.colors).map((v, i) => ({ name: `color-${i + 1}`, value: v })),
+      radii: top(bag.radii).map((v) => ({ name: `radius-${v}`, value: v + "px" })),
+      sizes: top(bag.sizes).map((v) => ({ name: `text-${v}`, value: v + "px" })),
+      fonts: top(bag.fonts).map((v, i) => ({ name: `font-${i + 1}`, value: v })),
+    };
+  }
+  function tokenFiles(T) {
+    const vars = [...T.colors.map((c) => `  --${c.name}: ${c.value};`), ...T.radii.map((r) => `  --${r.name}: ${r.value};`),
+      ...T.sizes.map((s) => `  --${s.name}: ${s.value};`), ...T.fonts.map((f) => `  --${f.name}: ${f.value};`)];
+    const css = `:root {\n${vars.join("\n")}\n}\n`;
+    const twObj = (arr) => arr.map((x) => `      '${x.name}': '${x.value}'`).join(",\n");
+    const tw = `/** @type {import('tailwindcss').Config} */\nmodule.exports = {\n  content: ['./index.html'],\n  theme: {\n    extend: {\n` +
+      `      colors: {\n${twObj(T.colors)}\n      },\n      borderRadius: {\n${twObj(T.radii)}\n      },\n` +
+      `      fontSize: {\n${twObj(T.sizes)}\n      },\n      fontFamily: {\n${T.fonts.map((f) => `      '${f.name}': ['${f.value}']`).join(",\n")}\n      }\n    }\n  }\n};\n`;
+    const group = (arr, type) => Object.fromEntries(arr.map((x) => [x.name, { $value: x.value, $type: type }]));
+    const json = JSON.stringify({ color: group(T.colors, "color"), dimension: group(T.radii, "dimension"), fontSize: group(T.sizes, "dimension"), fontFamily: group(T.fonts, "fontFamily") }, null, 2) + "\n";
+    return [{ name: "variables.css", data: new TextEncoder().encode(css) }, { name: "tailwind.config.js", data: new TextEncoder().encode(tw) },
+      { name: "tokens.json", data: new TextEncoder().encode(json) }];
+  }
+  const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_T[(c ^ bytes[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  // A ZIP file with stored (uncompressed) entries. files: [{ name, data: Uint8Array }]
+  function makeZip(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    files.forEach((f) => {
+      const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+      lh.setUint16(10, 0, true); lh.setUint16(12, 0x21, true); lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true);
+      lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(new Uint8Array(lh.buffer), name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+      ch.setUint16(10, 0, true); ch.setUint16(12, 0, true); ch.setUint16(14, 0x21, true); ch.setUint32(16, crc, true);
+      ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + data.length;
+    });
+    const cdSize = central.reduce((n, a) => n + a.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+  }
+  // ---------- PDF: one page per screen, each screen as a JPEG at 2x (page size = screen size in points) ----------
+  function makePDF(pages) { // pages: [{ w, h, pw, ph, jpeg: Uint8Array }]
+    const enc = new TextEncoder(), chunks = [], offsets = [];
+    let len = 0;
+    const push = (x) => { const u = typeof x === "string" ? enc.encode(x) : x; chunks.push(u); len += u.length; };
+    const obj = (n, body) => { offsets[n] = len; push(`${n} 0 obj\n${body}\nendobj\n`); };
+    const n = pages.length, total = 2 + 3 * n;
+    push("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
+    obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    obj(2, `<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => `${3 + 3 * i} 0 R`).join(" ")}] >>`);
+    pages.forEach((pg, i) => {
+      const pn = 3 + 3 * i, cn = 4 + 3 * i, imn = 5 + 3 * i;
+      obj(pn, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pg.w} ${pg.h}] /Resources << /XObject << /Im${i} ${imn} 0 R >> >> /Contents ${cn} 0 R >>`);
+      const content = `q ${pg.w} 0 0 ${pg.h} 0 0 cm /Im${i} Do Q\n`;
+      obj(cn, `<< /Length ${content.length} >>\nstream\n${content}endstream`);
+      offsets[imn] = len;
+      push(`${imn} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.pw} /Height ${pg.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpeg.length} >>\nstream\n`);
+      push(pg.jpeg);
+      push("\nendstream\nendobj\n");
+    });
+    const xref = len;
+    let x = `xref\n0 ${total + 1}\n0000000000 65535 f \n`;
+    for (let k = 1; k <= total; k++) x += `${String(offsets[k]).padStart(10, "0")} 00000 n \n`;
+    push(x + `trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    return new Blob(chunks, { type: "application/pdf" });
+  }
+  // Every screen of the project as a page.
+  async function pdfPages() {
+    const pages = [];
+    for (const sc of state.screens) {
+      const roots = sc.objects.filter((o) => !o.parentId);
+      if (!roots.length) continue;
+      const fr = roots.find((o) => o.type === "frame");
+      const b = fr ? { x: fr.x, y: fr.y, w: fr.w, h: fr.viewH || fr.h } : imgBounds(roots);
+      const t = { name: sc.name || "screen", list: roots, b };
+      const jpeg = new Uint8Array(await (await rasterize(imageSVG(t), b.w, b.h, 2, true)).arrayBuffer());
+      pages.push({ w: Math.round(b.w), h: Math.round(b.h), pw: Math.round(b.w * 2), ph: Math.round(b.h * 2), jpeg });
+    }
+    return pages;
+  }
+  // ---------- code export: layout tree (rows, columns, absolute fallback) -> Tailwind and Jetpack Compose ----------
+  // Freeform positions are grouped like this: stacked bands become columns, side-by-side bands become rows, and
+  // shapes that overlap stay absolutely placed inside a relative box (the honest fallback).
+  function screenItems(sc) {
+    const fr = sc.objects.find((o) => o.type === "frame" && !o.parentId);
+    const items = [];
+    sc.objects.forEach((o) => {
+      if (o.type === "frame" || o.type === "group") return;
+      const b = bbox(o);
+      if (b.w <= 0 || b.h <= 0) return;
+      items.push({ o, x: b.x, y: b.y, w: b.w, h: b.h });
+    });
+    return { fr, items, box: fr ? { x: fr.x, y: fr.y, w: fr.w, h: fr.viewH || fr.h } : imgBounds(items) || { x: 0, y: 0, w: 390, h: 844 } };
+  }
+  function bandsOf(items, axis) {
+    const s = axis === "y" ? ((it) => [it.y, it.y + it.h]) : ((it) => [it.x, it.x + it.w]);
+    const sorted = items.slice().sort((a, b) => s(a)[0] - s(b)[0]);
+    const groups = []; let cur = [], end = -Infinity;
+    sorted.forEach((it) => {
+      const [st, en] = s(it);
+      if (cur.length && st >= end - 0.5) { groups.push(cur); cur = []; end = -Infinity; }
+      cur.push(it); end = Math.max(end, en);
+    });
+    if (cur.length) groups.push(cur);
+    return groups;
+  }
+  function boxOf(items) {
+    const x1 = Math.min(...items.map((i) => i.x)), y1 = Math.min(...items.map((i) => i.y));
+    const x2 = Math.max(...items.map((i) => i.x + i.w)), y2 = Math.max(...items.map((i) => i.y + i.h));
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+  }
+  function buildLayout(items) {
+    if (items.length === 1) return { k: "leaf", it: items[0], x: items[0].x, y: items[0].y, w: items[0].w, h: items[0].h };
+    const rows = bandsOf(items, "y");
+    if (rows.length > 1) return groupNode("col", items, rows.map(buildLayout));
+    const cols = bandsOf(items, "x");
+    if (cols.length > 1) return groupNode("row", items, cols.map(buildLayout));
+    return groupNode("abs", items, items.map((it) => ({ k: "leaf", it, x: it.x, y: it.y, w: it.w, h: it.h })));
+  }
+  function groupNode(k, items, kids) { const b = boxOf(items); return { k, kids, x: b.x, y: b.y, w: b.w, h: b.h }; }
+  // Colour and radius tokens: the same names the design tokens export uses.
+  function tokenNames() {
+    const T = collectTokens();
+    return { color: new Map(T.colors.map((c) => [c.value, c.name])), radius: new Map(T.radii.map((r) => [r.value, r.name])), size: new Map(T.sizes.map((s) => [s.value, s.name])) };
+  }
+  function kindOf(o) {
+    if (o.type === "text") return "text";
+    if (o.type === "image") return "image";
+    if (["icon", "poly", "ellipse", "arc"].includes(o.type)) return "vector";
+    return "box";
+  }
+  const r0 = (v) => Math.round(v * 10) / 10;
+  // ---- Tailwind (JSX or HTML) ----
+  function twLeaf(n, ctx, ox, oy, ml) {
+    const o = n.it.o, kind = kindOf(o), w = r0(n.w), h = r0(n.h);
+    const cls = ["shrink-0", `w-[${w}px]`, `h-[${h}px]`];
+    if (ml > 0) cls.push(`ml-[${r0(ml)}px]`);
+    if (kind === "text") {
+      const fs = o.fontSize ? Math.round(o.fontSize) : 16;
+      const sz = ctx.tokens.size.get(fs) ? ctx.tokens.size.get(fs) : null;
+      cls.push(sz ? `text-${sz}` : `text-[${fs}px]`);
+      const col = typeof o.color === "string" && /^#[0-9a-f]{6}$/i.test(o.color) ? o.color.toLowerCase() : null;
+      if (col) cls.push(ctx.tokens.color.get(col) ? `text-${ctx.tokens.color.get(col)}` : `text-[${col}]`);
+      return `<p ${ctx.attr}="${cls.join(" ")}">${ctx.text(o.text || "")}</p>`;
+    }
+    if (kind === "vector") return `<img ${ctx.attr}="${cls.join(" ")}" src="assets/${ctx.assetName(o)}.svg" alt="">`;
+    if (kind === "image") return `<div ${ctx.attr}="${cls.join(" ")} bg-slate-200" data-note="image"></div>`;
+    const fill = typeof o.fill === "string" && /^#[0-9a-f]{6}$/i.test(o.fill) ? o.fill.toLowerCase() : null;
+    if (fill) cls.push(ctx.tokens.color.get(fill) ? `bg-${ctx.tokens.color.get(fill)}` : `bg-[${fill}]`);
+    if (o.type === "rect" && o.rx) cls.push(ctx.tokens.radius.get(Math.round(o.rx)) ? `rounded-${ctx.tokens.radius.get(Math.round(o.rx))}` : `rounded-[${Math.round(o.rx)}px]`);
+    if (o.type === "ellipse") cls.push("rounded-full");
+    return `<div ${ctx.attr}="${cls.join(" ")}"></div>`;
+  }
+  function twNode(n, ctx, depth, ml) {
+    const pad = "  ".repeat(depth);
+    if (n.k === "leaf") return pad + twLeaf(n, ctx, 0, 0, ml) + "\n";
+    const w = r0(n.w), h = r0(n.h);
+    if (n.k === "abs") {
+      let s = `${pad}<div ${ctx.attr}="relative shrink-0 w-[${w}px] h-[${h}px]"${ml > 0 ? ` style="margin-left:${r0(ml)}px"` : ""}>\n`;
+      n.kids.forEach((kid) => { s += `${pad}  <div ${ctx.attr}="absolute left-[${r0(kid.x - n.x)}px] top-[${r0(kid.y - n.y)}px]">\n` + twNode(kid, ctx, depth + 2, 0) + `${pad}  </div>\n`; });
+      return s + `${pad}</div>\n`;
+    }
+    const dir = n.k === "col" ? "flex-col" : "flex-row";
+    let s = `${pad}<div ${ctx.attr}="relative flex ${dir} shrink-0 w-[${w}px] h-[${h}px]${ml > 0 ? ` ml-[${r0(ml)}px]` : ""}">\n`;
+    let cursor = n.k === "col" ? n.y : n.x;
+    n.kids.forEach((kid) => {
+      const start = n.k === "col" ? kid.y : kid.x, end = n.k === "col" ? kid.y + kid.h : kid.x + kid.w;
+      const gap = start - cursor;
+      if (gap > 0.5) s += `${pad}  <div ${ctx.attr}="shrink-0 ${n.k === "col" ? `h-[${r0(gap)}px]` : `w-[${r0(gap)}px]`}"></div>\n`;
+      s += twNode(kid, ctx, depth + 1, n.k === "col" ? kid.x - n.x : 0) ;
+      cursor = end;
+    });
+    return s + `${pad}</div>\n`;
+  }
+  function twScreen(sc, ctx) {
+    const L = screenItems(sc);
+    const bg = L.fr && typeof L.fr.fill === "string" && /^#[0-9a-f]{6}$/i.test(L.fr.fill) ? L.fr.fill.toLowerCase() : null;
+    const root = L.items.length ? buildLayout(L.items) : null;
+    const W = r0(L.box.w), H = r0(L.box.h);
+    let body = `  <div ${ctx.attr}="relative overflow-hidden shrink-0 w-[${W}px] h-[${H}px]${bg ? (ctx.tokens.color.get(bg) ? ` bg-${ctx.tokens.color.get(bg)}` : ` bg-[${bg}]`) : " bg-white"}">\n`;
+    if (root) body += `    <div ${ctx.attr}="absolute left-[${r0(root.x - L.box.x)}px] top-[${r0(root.y - L.box.y)}px]">\n` + twNode(root, ctx, 3, 0) + `    </div>\n`;
+    return body + `  </div>\n`;
+  }
+  // ---- Jetpack Compose ----
+  const kHex = (c) => "0xFF" + c.slice(1).toUpperCase();
+  function ktStr(s) { return JSON.stringify(String(s)).replace(/\$/g, "\\$"); }
+  function cLeaf(n, ml) {
+    const o = n.it.o, kind = kindOf(o), w = r0(n.w), h = r0(n.h);
+    let mod = `Modifier${ml > 0 ? `.padding(start = ${r0(ml)}.dp)` : ""}.size(${w}.dp, ${h}.dp)`;
+    if (kind === "text") {
+      const fs = o.fontSize ? Math.round(o.fontSize) : 16;
+      const col = typeof o.color === "string" && /^#[0-9a-f]{6}$/i.test(o.color) ? kHex(o.color.toLowerCase()) : "0xFF000000";
+      return `Text(text = ${ktStr(o.text || "")}, fontSize = ${fs}.sp, color = Color(${col}), modifier = ${mod})`;
+    }
+    if (kind === "vector") return `Box(${mod}) { /* drawable: assets/${fileBase(labelOf(o)) + "-" + o.id}.svg (import as a vector drawable) */ }`;
+    if (kind === "image") return `Box(${mod}.background(Color(0xFFE2E8F0))) { /* image: add the picture as a drawable */ }`;
+    const fill = typeof o.fill === "string" && /^#[0-9a-f]{6}$/i.test(o.fill) ? kHex(o.fill.toLowerCase()) : "0x00000000";
+    const shape = o.type === "ellipse" ? "CircleShape" : (o.type === "rect" && o.rx ? `RoundedCornerShape(${Math.round(o.rx)}.dp)` : "RectangleShape");
+    return `Box(${mod}.background(Color(${fill}), ${shape}))`;
+  }
+  function cNode(n, depth, ml) {
+    const pad = "    ".repeat(depth);
+    if (n.k === "leaf") return pad + cLeaf(n, ml) + "\n";
+    const w = r0(n.w), h = r0(n.h);
+    const mlMod = ml > 0 ? `.padding(start = ${r0(ml)}.dp)` : "";
+    if (n.k === "abs") {
+      let s = `${pad}Box(Modifier${mlMod}.size(${w}.dp, ${h}.dp)) {\n`;
+      n.kids.forEach((kid) => { s += `${pad}    Box(Modifier.offset(${r0(kid.x - n.x)}.dp, ${r0(kid.y - n.y)}.dp)) {\n` + cNode(kid, depth + 2, 0) + `${pad}    }\n`; });
+      return s + `${pad}}\n`;
+    }
+    const kind = n.k === "col" ? "Column" : "Row";
+    let s = `${pad}${kind}(Modifier${mlMod}.size(${w}.dp, ${h}.dp)) {\n`;
+    let cursor = n.k === "col" ? n.y : n.x;
+    n.kids.forEach((kid) => {
+      const start = n.k === "col" ? kid.y : kid.x, end = n.k === "col" ? kid.y + kid.h : kid.x + kid.w;
+      const gap = start - cursor;
+      if (gap > 0.5) s += `${pad}    Spacer(Modifier.${n.k === "col" ? `height(${r0(gap)}.dp)` : `width(${r0(gap)}.dp)`})\n`;
+      s += cNode(kid, depth + 1, n.k === "col" ? kid.x - n.x : kid.y - n.y);
+      cursor = end;
+    });
+    return s + `${pad}}\n`;
+  }
+  function composeScreen(sc, name) {
+    const L = screenItems(sc);
+    const bg = L.fr && typeof L.fr.fill === "string" && /^#[0-9a-f]{6}$/i.test(L.fr.fill) ? kHex(L.fr.fill.toLowerCase()) : "0xFFFFFFFF";
+    const root = L.items.length ? buildLayout(L.items) : null;
+    let s = `@Composable\nfun ${name}() {\n    Box(Modifier.size(${r0(L.box.w)}.dp, ${r0(L.box.h)}.dp).background(Color(${bg}))) {\n`;
+    if (root) s += `        Box(Modifier.offset(${r0(root.x - L.box.x)}.dp, ${r0(root.y - L.box.y)}.dp)) {\n` + cNode(root, 3, 0) + `        }\n`;
+    return s + `    }\n}\n`;
+  }
+  function identOf(s, i) { const id = (s || "").replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(""); return (/^[A-Za-z]/.test(id) ? id : "Screen" + id) || "Screen" + (i + 1); }
+  function codeTokens() { return tokenNames(); }
+  function tailwindFiles() {
+    const ctx0 = { tokens: codeTokens(), assets: new Map() };
+    const assetName = (o) => { if (!ctx0.assets.has(o.id)) ctx0.assets.set(o.id, fileBase(labelOf(o)) + "-" + o.id); return ctx0.assets.get(o.id); };
+    const T = collectTokens();
+    const mk = (attr, jsx) => ({ attr, text: (t) => (jsx ? `{${ktStr(t)}}` : String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;")), assetName, tokens: ctx0.tokens });
+    const screens = state.screens.filter((sc) => sc.objects.length);
+    const htmlBody = screens.map((sc, i) => `<section id="${identOf(sc.name, i)}" class="screen${i ? " hidden" : ""}">\n${twScreen(sc, mk("class", false))}</section>`).join("\n");
+    const jsxBody = screens.map((sc, i) => `export function ${identOf(sc.name, i)}() {\n  return (\n${twScreen(sc, mk("className", true))}  );\n}\n`).join("\n");
+    const cfg = tailwindConfigJS(T);
+    const index = `<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${esc(currentName)}</title>\n  <script src="https://cdn.tailwindcss.com"></script>\n  <script>tailwind.config = ${JSON.stringify(tailwindThemeObj(T))};</script>\n</head>\n<body class="min-h-screen bg-slate-100 flex items-center justify-center">\n${htmlBody}\n</body>\n</html>\n`;
+    const files = [
+      { name: "index.html", data: new TextEncoder().encode(index) },
+      { name: "Screens.jsx", data: new TextEncoder().encode(`// Generated by Ray UI. Tailwind classes; layout inferred from the design.\n\n${jsxBody}`) },
+      { name: "tailwind.config.js", data: new TextEncoder().encode(cfg) },
+    ];
+    const assetDone = new Set();
+    state.screens.forEach((sc) => sc.objects.forEach((o) => {
+      if (!["icon", "poly", "ellipse", "arc"].includes(o.type) || assetDone.has(o.id)) return;
+      assetDone.add(o.id);
+      files.push({ name: "assets/" + assetName(o) + ".svg", data: new TextEncoder().encode(imageSVG(elementTarget(o))) });
+    }));
+    return files;
+  }
+  function tailwindThemeObj(T) {
+    const m = (arr) => Object.fromEntries(arr.map((x) => [x.name, x.value]));
+    return { content: ["./Screens.jsx"], theme: { extend: { colors: m(T.colors), borderRadius: m(T.radii), fontSize: m(T.sizes) } } };
+  }
+  function tailwindConfigJS(T) {
+    const tw = `/** @type {import('tailwindcss').Config} */\nmodule.exports = {\n  content: ['./index.html', './Screens.jsx'],\n  theme: {\n    extend: {\n` +
+      `      colors: {\n${T.colors.map((x) => `      '${x.name}': '${x.value}'`).join(",\n")}\n      },\n` +
+      `      borderRadius: {\n${T.radii.map((x) => `      '${x.name}': '${x.value}'`).join(",\n")}\n      },\n` +
+      `      fontSize: {\n${T.sizes.map((x) => `      '${x.name}': '${x.value}'`).join(",\n")}\n      }\n    }\n  }\n};\n`;
+    return tw;
+  }
+  function composeFiles() {
+    const T = collectTokens();
+    const colors = T.colors.map((c) => `    val ${c.name.replace(/-(\w)/g, (m, c2) => c2.toUpperCase())} = Color(${kHex(c.value)})`).join("\n");
+    const screens = state.screens.filter((sc) => sc.objects.length);
+    const head = `package com.example.rayui.screens\n\nimport androidx.compose.foundation.background\nimport androidx.compose.foundation.layout.Box\nimport androidx.compose.foundation.layout.Column\nimport androidx.compose.foundation.layout.Row\nimport androidx.compose.foundation.layout.Spacer\nimport androidx.compose.foundation.layout.offset\nimport androidx.compose.foundation.layout.padding\nimport androidx.compose.foundation.layout.size\nimport androidx.compose.foundation.layout.width\nimport androidx.compose.foundation.layout.height\nimport androidx.compose.foundation.shape.CircleShape\nimport androidx.compose.foundation.shape.RectangleShape\nimport androidx.compose.foundation.shape.RoundedCornerShape\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.unit.dp\nimport androidx.compose.ui.unit.sp\n\n// Generated by Ray UI. Each screen is one composable; sizes are in dp (1 px = 1 dp).\n`;
+    const src = head + screens.map((sc, i) => composeScreen(sc, identOf(sc.name, i))).join("\n");
+    const colorsKt = `package com.example.rayui.screens\n\nimport androidx.compose.ui.graphics.Color\n\n// Colours used in the design (named by how often they appear).\nobject RayColors {\n${colors}\n}\n`;
+    const files = [{ name: "Screens.kt", data: new TextEncoder().encode(src) }, { name: "Colors.kt", data: new TextEncoder().encode(colorsKt) }];
+    const done = new Set();
+    state.screens.forEach((sc) => sc.objects.forEach((o) => {
+      if (!["icon", "poly", "ellipse", "arc"].includes(o.type) || done.has(o.id)) return;
+      done.add(o.id);
+      const nm = fileBase(labelOf(o)) + "-" + o.id;
+      files.push({ name: "assets/" + nm + ".svg", data: new TextEncoder().encode(imageSVG(elementTarget(o))) });
+    }));
+    return files;
+  }
+  // ---------- Flutter (Dart) ----------
+  const dStr = (s) => "'" + String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\$/g, "\\$").replace(/\n/g, "\\n") + "'";
+  const dHex = (c) => "0xFF" + c.slice(1).toUpperCase();
+  function fLeaf(n, sid) {
+    const o = n.it.o, kind = kindOf(o), w = r0(n.w), h = r0(n.h);
+    if (kind === "text") {
+      const fs = o.fontSize ? Math.round(o.fontSize) : 16;
+      const col = typeof o.color === "string" && /^#[0-9a-f]{6}$/i.test(o.color) ? dHex(o.color.toLowerCase()) : "0xFF000000";
+      return `SizedBox(width: ${w}, height: ${h}, child: Text(${dStr(o.text || "")}, style: TextStyle(fontSize: ${fs}, color: Color(${col}))))`;
+    }
+    if (kind === "vector") return `SizedBox(width: ${w}, height: ${h}, child: SvgPicture.asset('assets/${fileBase(labelOf(o)) + "-" + o.id}.svg', width: ${w}, height: ${h}))`;
+    if (kind === "image") return `SizedBox(width: ${w}, height: ${h}, child: ColoredBox(color: Color(0xFFE2E8F0))) /* add the picture here */`;
+    const fill = typeof o.fill === "string" && /^#[0-9a-f]{6}$/i.test(o.fill) ? dHex(o.fill.toLowerCase()) : "0x00000000";
+    const deco = o.type === "ellipse" ? `BoxDecoration(color: Color(${fill}), shape: BoxShape.circle)`
+      : (o.type === "rect" && o.rx ? `BoxDecoration(color: Color(${fill}), borderRadius: BorderRadius.circular(${Math.round(o.rx)}))` : `BoxDecoration(color: Color(${fill}))`);
+    return `Container(width: ${w}, height: ${h}, decoration: ${deco})`;
+  }
+  function fNode(n, depth) {
+    const pad = "  ".repeat(depth);
+    if (n.k === "leaf") return pad + fLeaf(n) + ",\n";
+    const w = r0(n.w), h = r0(n.h);
+    if (n.k === "abs") {
+      let s = `${pad}SizedBox(width: ${w}, height: ${h}, child: Stack(clipBehavior: Clip.none, children: [\n`;
+      n.kids.forEach((kid) => { s += `${pad}  Positioned(left: ${r0(kid.x - n.x)}, top: ${r0(kid.y - n.y)}, child: \n` + fNode(kid, depth + 2) + `${pad}  ),\n`; });
+      return s + `${pad}]))` + ",\n";
+    }
+    const isCol = n.k === "col";
+    let s = `${pad}SizedBox(width: ${w}, height: ${h}, child: ${isCol ? "Column" : "Row"}(crossAxisAlignment: CrossAxisAlignment.start, children: [\n`;
+    let cursor = isCol ? n.y : n.x;
+    n.kids.forEach((kid) => {
+      const start = isCol ? kid.y : kid.x, end = isCol ? kid.y + kid.h : kid.x + kid.w;
+      const gap = start - cursor;
+      if (gap > 0.5) s += `${pad}  SizedBox(${isCol ? `height: ${r0(gap)}` : `width: ${r0(gap)}`}),\n`;
+      s += fNode(kid, depth + 1);
+      cursor = end;
+    });
+    return s + `${pad}]))` + ",\n";
+  }
+  function flutterFiles() {
+    const T = collectTokens();
+    const screens = state.screens.filter((sc) => sc.objects.length);
+    const names = screens.map((sc, i) => identOf(sc.name, i));
+    const widgets = screens.map((sc, i) => {
+      const L = screenItems(sc);
+      const bg = L.fr && typeof L.fr.fill === "string" && /^#[0-9a-f]{6}$/i.test(L.fr.fill) ? dHex(L.fr.fill.toLowerCase()) : "0xFFFFFFFF";
+      const root = L.items.length ? buildLayout(L.items) : null;
+      let body = `    return SizedBox(width: ${r0(L.box.w)}, height: ${r0(L.box.h)}, child: ColoredBox(color: Color(${bg}), child: Stack(clipBehavior: Clip.hardEdge, children: [\n`;
+      if (root) body += `      Positioned(left: ${r0(root.x - L.box.x)}, top: ${r0(root.y - L.box.y)}, child: \n` + fNode(root, 4) + `      ),\n`;
+      body += `    ])));`;
+      return `class ${names[i]} extends StatelessWidget {\n  const ${names[i]}({super.key});\n\n  @override\n  Widget build(BuildContext context) {\n${body}\n  }\n}\n`;
+    }).join("\n");
+    const screensDart = `// Generated by Ray UI. One widget per screen; sizes are logical pixels.\nimport 'package:flutter/material.dart';\nimport 'package:flutter_svg/flutter_svg.dart';\n\n${widgets}`;
+    const colors = T.colors.map((c) => `  static const ${c.name.replace(/-(\w)/g, (m, c2) => c2.toUpperCase())} = Color(${dHex(c.value)});`).join("\n");
+    const themeDart = `import 'package:flutter/material.dart';\n\n// Colours used in the design (named by how often they appear).\nclass RayColors {\n${colors}\n}\n`;
+    const mainDart = `import 'package:flutter/material.dart';\nimport 'screens.dart';\n\nvoid main() => runApp(const RayApp());\n\nclass RayApp extends StatelessWidget {\n  const RayApp({super.key});\n\n  @override\n  Widget build(BuildContext context) {\n    return MaterialApp(\n      debugShowCheckedModeBanner: false,\n      home: Scaffold(\n        body: SingleChildScrollView(\n          scrollDirection: Axis.horizontal,\n          child: Row(children: [${names.map((n) => `${n}()`).join(", ")}]),\n        ),\n      ),\n    );\n  }\n}\n`;
+    const pubspec = `name: ${(fileBase(currentName) || "rayui_app").replace(/[^a-z0-9_]/g, "_").toLowerCase() || "rayui_app"}\ndescription: Generated by Ray UI.\npublish_to: none\nversion: 1.0.0\n\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n\ndependencies:\n  flutter:\n    sdk: flutter\n  flutter_svg: ^2.0.10\n\nflutter:\n  assets:\n    - assets/\n`;
+    const readme = `Flutter project from Ray UI\n\nUse it:\n1. Copy lib/ into a Flutter project (flutter create my_app), replacing lib/main.dart.\n2. Add the SVG assets: copy assets/ into the project and keep the flutter: assets: entry from pubspec.yaml.\n3. flutter pub get, then flutter run.\n\nThe layout is inferred from the design positions (rows, columns and a stacked fallback).\nNot compiled here: check and fix small issues on first build.\n`;
+    const files = [
+      { name: "lib/screens.dart", data: new TextEncoder().encode(screensDart) },
+      { name: "lib/theme.dart", data: new TextEncoder().encode(themeDart) },
+      { name: "lib/main.dart", data: new TextEncoder().encode(mainDart) },
+      { name: "pubspec.yaml", data: new TextEncoder().encode(pubspec) },
+      { name: "README.txt", data: new TextEncoder().encode(readme) },
+    ];
+    const done = new Set();
+    state.screens.forEach((sc) => sc.objects.forEach((o) => {
+      if (!["icon", "poly", "ellipse", "arc"].includes(o.type) || done.has(o.id)) return;
+      done.add(o.id);
+      files.push({ name: "assets/" + fileBase(labelOf(o)) + "-" + o.id + ".svg", data: new TextEncoder().encode(imageSVG(elementTarget(o))) });
+    }));
+    return files;
+  }
+  const PROJECT_KINDS = {
+    flutter: "Flutter project ZIP: lib/ (screens, theme, main), pubspec.yaml, SVG assets",
+    tailwind: "Tailwind project ZIP: index.html, Screens.jsx, tailwind.config.js, SVG assets",
+    compose: "Jetpack Compose ZIP: Screens.kt, Colors.kt, SVG assets",
+    pdf: "PDF: one page per screen",
+    page: "One HTML file (CSS and JS inside)",
+    css: "CSS file only",
+    js: "JavaScript file only",
+    web: "Web project ZIP: index.html, styles.css, script.js and SVG assets",
+    tokens: "Design tokens ZIP: variables.css, tailwind.config.js, tokens.json",
+  };
+  async function projectDownload() {
+    const kind = document.getElementById("projFormat").value, msg = document.getElementById("projMsg");
+    const html = buildPageHTML(), sp = splitPage(html), base = fileBase(currentName);
+    if (!(await confirmDownload())) return;
+    if (kind === "page") saveBlob("index.html", new Blob([html], { type: "text/html" }));
+    else if (kind === "css") saveBlob("styles.css", new Blob([sp.css], { type: "text/css" }));
+    else if (kind === "js") saveBlob("script.js", new Blob([sp.js], { type: "text/javascript" }));
+    else if (kind === "web") saveBlob(base + "-web.zip", makeZip([
+      { name: "index.html", data: new TextEncoder().encode(sp.index) }, { name: "styles.css", data: new TextEncoder().encode(sp.css) },
+      { name: "script.js", data: new TextEncoder().encode(sp.js) }, ...assetFiles()]));
+    else if (kind === "tokens") saveBlob(base + "-tokens.zip", makeZip(tokenFiles(collectTokens())));
+    else if (kind === "tailwind") saveBlob(base + "-tailwind.zip", makeZip(tailwindFiles()));
+    else if (kind === "compose") saveBlob(base + "-compose.zip", makeZip(composeFiles()));
+    else if (kind === "flutter") saveBlob(base + "-flutter.zip", makeZip(flutterFiles()));
+    else if (kind === "pdf") { msg.textContent = "Making PDF…"; saveBlob(base + ".pdf", makePDF(await pdfPages())); }
+    msg.textContent = "Saved " + (kind === "page" ? "index.html" : PROJECT_KINDS[kind].split(":")[0]) + ".";
+  }
+
   function exportNode(o, ox, oy) {
     const b = bbox(o);
     const pos = `left:${b.x - ox}px;top:${b.y - oy}px;width:${Math.max(1, b.w)}px;height:${Math.max(1, b.h)}px;${o.rot ? `rotate:${o.rot}deg;` : ""}${blendCSS(o)}${o.opacity < 1 ? `opacity:${o.opacity};` : ""}${animCSS(o)}${filterCSS(o) ? `filter:${filterCSS(o)};` : ""}${fxExportCSS(o, b)}`;
@@ -3117,12 +3815,12 @@ Exports that use these fonts link them from Google Fonts at view time.`;
       `<div class="uf-inner" style="position:relative;width:${W}px;height:${H}px">\n    ${nodes}\n    ${defsHtml}\n  </div></section>`;
   }
 
-  function exportHTML() {
+  function buildPageHTML() {
     syncActive();
     const all = state.screens.flatMap((sc) => sc.objects);
     const secs = state.screens.map((sc, i) => screenMarkup(sc, i === 0)).join("\n  ");
     fxScope = null;
-    const motion = motionCSS(all);
+    const motion = motionCSS(all) + zBaseCSS();
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -3331,8 +4029,9 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
 </body>
 </html>
 `;
-    showExport(html);
+    return html;
   }
+  function exportHTML() { showExport(buildPageHTML()); }
 
   function togglePreview() {
     state.linkFrom = null;
@@ -3374,6 +4073,7 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
     exportclose: () => exportModal.classList.add("hidden"),
     canceltemplate: () => document.getElementById("templateModal").classList.add("hidden"),
     importcancel: closeImportDialog, importgo: importGo, duplicate: duplicateSelected, export: exportHTML,
+    projdownload: projectDownload, exportimage: openImageModal, imgclose: () => imgModal.classList.add("hidden"), imgdownload: imageDownload, imgaddsetting: imgAddSetting, imgbulk: imgBulk,
     layers: () => { state.sheet = state.sheet === "layers" ? "closed" : "layers"; render(); },
     closesheet: () => { state.sheet = "closed"; state.selectedId = null; render(); },
     shapemenu: () => { state.menuOpen = !state.menuOpen; state.elMenu = false; render(); },
@@ -3579,6 +4279,16 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
       return;
     }
 
+    const cornerEl = e.target.closest("[data-scrcorner]");
+    if (cornerEl && state.screens.some((x) => x.id === cornerEl.dataset.scrcorner)) {
+      const sid = cornerEl.dataset.scrcorner;
+      activateScreen(sid);
+      pushHistory();
+      drag = { mode: "moveScreen", sid, start: p, orig: state.objects.map((o) => clone(o)), before: JSON.stringify(state.objects), pushed: true };
+      render();
+      return;
+    }
+
     if (state.tool === "poly") {
       drag = { mode: "polyfree", sx: e.clientX, sy: e.clientY, pts: [{ x: p.x, y: p.y }], moved: false };
       return;
@@ -3616,6 +4326,8 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
     }
 
     // Select tool
+    { const oh = e.target.closest("[data-id]"); const oid = oh && Number(oh.dataset.id);
+      if (oid && !state.objects.some((q) => q.id === oid)) { const owner = state.screens.find((s) => s.objects.some((q) => q.id === oid)); if (owner) activateScreen(owner.id); } }
     const groupHit = e.target.closest("[data-group]");
     const objectHit = e.target.closest("[data-id]");
     const hitObject = objectHit && state.objects.find(q => q.id === Number(objectHit.dataset.id));
@@ -3682,7 +4394,12 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
       return;
     }
     state.selectedId = null; state.selectedIds = [];
-    drag = null;
+    if (e.pointerType === "touch") {
+      drag = { mode: "touchEmpty", start: p, sx: e.clientX, sy: e.clientY, px: state.panX, py: state.panY };
+      drag.timer = setTimeout(() => { if (drag && drag.mode === "touchEmpty") { drag.mode = "marquee"; drag.active = true; drag.end = drag.start; drawWorld(); } }, 380);
+    } else {
+      drag = { mode: "marquee", active: true, start: p, end: p };
+    }
     render();
   });
 
@@ -3712,6 +4429,17 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
       applyScroll();
       return;
     }
+    if (drag.mode === "moveScreen") {
+      const q = toWorld(e), dx = q.x - drag.start.x, dy = q.y - drag.start.y;
+      const sc = state.screens.find((x) => x.id === drag.sid);
+      if (sc) sc.objects.splice(0, sc.objects.length, ...drag.orig.map((o) => shiftObj(clone(o), dx, dy)));
+      drawWorld(); return;
+    }
+    if (drag.mode === "touchEmpty") {
+      if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) <= 10) return;
+      clearTimeout(drag.timer); drag.mode = "pan";
+    }
+    if (drag.mode === "marquee") { if (drag.active) { drag.end = toWorld(e); drawWorld(); } return; }
     if (drag.mode === "pinch") { updatePinch(); drawWorld(); return; }
     if (drag.mode === "pan") {
       state.panX = drag.px + e.clientX - drag.sx;
@@ -3818,6 +4546,9 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
     arcTip = null;
     if (!drag) return;
     if (drag.mode === "cut") { const line = cutLine; cutLine = null; drag = null; doCut(line); render(); return; }
+    if (drag.mode === "touchEmpty") { clearTimeout(drag.timer); drag = null; render(); return; }
+    if (drag.mode === "marquee") { const d = drag; drag = null; clearTimeout(d.timer); if (d.active && d.end) selectInRect(d.start, d.end); render(); return; }
+    if (drag.mode === "moveScreen") { drag = null; render(); return; }
     if (drag.mode === "polyfree") {
       const d = drag; drag = null;
       if (!d.moved) { if (!state.draft) state.draft = []; state.draft.push(d.pts[0]); render(); return; }
@@ -4180,6 +4911,7 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
     cancelLyrHold();
     if (!lyr) return;
     const d = lyr; lyr = null;
+    if (d.over != null && d.over !== d.id && RayHooks.layerDrop && RayHooks.layerDrop(d.id, d.over)) { render(); return; }
     if (d.over != null && d.over !== d.id) {
       const from = state.objects.findIndex((o) => o.id === d.id);
       const to = state.objects.findIndex((o) => o.id === d.over);
@@ -4398,6 +5130,7 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
   window.RayApi = {
     absAt, absOf, frameAbs, poseFor, poseFromAbs, motionCSS, motionRunCSS, playsForever, iterOf, showText,
     hooks: RayHooks,
+    layerKeyAt, orderKey, rootsInOrder, reorderWorld, localIdx,
     state, render, drawWorld, getSel, pushHistory, flash, scheduleSave, nodeOf, poseAt, applyPose,
     hasMotion, NEUTRAL, snapT, esc, labelOf, FLOW_DEFAULT, ACTS, rebuildPreview, easeOf, EASE_FN,
     exportHTML: () => { exportHTML(); return exportHtml; },
