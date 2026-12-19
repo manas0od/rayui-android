@@ -3113,14 +3113,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   // positioned, so the output matches the canvas exactly but does NOT resize
   // responsively. Auto-layout (planned) is what makes export responsive.
   function download(name, text, type) {
-    const url = URL.createObjectURL(new Blob([text], { type }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlob(name, new Blob([text], { type }));
   }
 
   // Acode's built-in browser crashes on blob: downloads, so the main export path
@@ -3238,7 +3231,18 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     while (t.b.w * t.b.h * s * s > IMG_MAX_PX && s > 1) s -= 0.5;
     return { name, blob: await rasterize(imageSVG(t), t.b.w, t.b.h, s, cfg.format === "jpg") };
   }
+  // Inside the Android app the WebView ignores blob links, so the file is sent to the app's bridge instead.
+  const inAndroidApp = () => !!(window.RayAndroid && typeof window.RayAndroid.saveFile === "function");
   function saveBlob(name, blob) {
+    if (inAndroidApp()) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const b64 = String(reader.result).split(",")[1] || "";
+        window.RayAndroid.saveFile(name, blob.type || "application/octet-stream", b64);
+      };
+      reader.readAsDataURL(blob);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url; a.download = name;
@@ -3246,6 +3250,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   async function confirmDownload() {
+    if (inAndroidApp()) return true;
     return uiDialog({ title: "Download file", message: "Downloads crash Acode's built-in browser. Only continue if you opened this page in Chrome.", confirmText: "Continue" });
   }
   function imgConfig() {
@@ -5128,6 +5133,7 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
   })();
   // Helpers the Animate workspace (animate.js) uses. Nothing else depends on this.
   window.RayApi = {
+    saveBlob,
     absAt, absOf, frameAbs, poseFor, poseFromAbs, motionCSS, motionRunCSS, playsForever, iterOf, showText,
     hooks: RayHooks,
     layerKeyAt, orderKey, rootsInOrder, reorderWorld, localIdx,

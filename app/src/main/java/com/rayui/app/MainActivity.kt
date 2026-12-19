@@ -1,6 +1,15 @@
 package com.rayui.app
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import android.widget.Toast
+import java.io.File
+import java.io.IOException
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -53,6 +62,8 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         webView = WebView(this)
+        // The web app saves exports (PNG, SVG, GIF, ZIP, PDF...) through this bridge, because the WebView ignores blob links.
+        webView.addJavascriptInterface(RayBridge(this), "RayAndroid")
         webView.setBackgroundColor(android.graphics.Color.parseColor("#F7F8FA"))
         setContentView(webView)
 
@@ -137,6 +148,37 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         webView.saveState(outState)
+    }
+
+    // Called from the web app: RayAndroid.saveFile(name, mimeType, base64Data)
+    class RayBridge(private val activity: MainActivity) {
+        @JavascriptInterface
+        fun saveFile(name: String, mime: String, base64: String) {
+            val safe = name.replace(Regex("[^A-Za-z0-9._ ()-]"), "_").ifBlank { "file" }
+            val mimeType = mime.ifBlank { "application/octet-stream" }
+            val message = try {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safe)
+                        put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/RayUI")
+                    }
+                    val resolver = activity.contentResolver
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IOException("no uri")
+                    resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IOException("no stream")
+                } else {
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "RayUI")
+                    dir.mkdirs()
+                    File(dir, safe).writeBytes(bytes)
+                }
+                "Saved to Downloads/RayUI: $safe"
+            } catch (e: Exception) {
+                "Could not save $safe"
+            }
+            activity.runOnUiThread { Toast.makeText(activity, message, Toast.LENGTH_LONG).show() }
+        }
     }
 
     companion object {

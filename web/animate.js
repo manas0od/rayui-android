@@ -194,10 +194,7 @@
     await new Promise((resolve) => { rec.onstop = resolve; rec.stop(); });
     S.preview = wasPreview; R.drawWorld(); poseAll(A.t);
     if (!chunks.length) return R.flash("Could not record this screen.");
-    const url = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
-    const a = document.createElement("a"); a.href = url; a.download = "animation.webm";
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    R.saveBlob("animation.webm", new Blob(chunks, { type: "video/webm" }));
     R.flash("Video saved as animation.webm.");
   }
   // Export GIF: the same frames as the video, one per 1/fps second, packed by gif.js (216-colour palette).
@@ -232,10 +229,7 @@
         frames.push(ctx.getImageData(0, 0, W, H).data);
       }
       const bytes = window.RayGif.encode(frames, W, H, Math.max(1, Math.round(100 / fps)), A.gifLoop);
-      const url = URL.createObjectURL(new Blob([bytes], { type: "image/gif" }));
-      const a = document.createElement("a"); a.href = url; a.download = "animation.gif";
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      R.saveBlob("animation.gif", new Blob([bytes], { type: "image/gif" }));
       R.flash("GIF saved as animation.gif (" + n + " frames, " + fps + " fps" + (A.gifLoop ? ", loops" : "") + ").");
     } catch (err) {
       R.flash("Could not make the GIF. Try a smaller size or a shorter animation.");
