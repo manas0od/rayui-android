@@ -599,3 +599,6 @@ summary{cursor:pointer;font-weight:650;font-size:12px;padding:10px 0}
 /* Image export */
 .imgList{list-style:none;margin:0 0 10px;padding:0;max-height:30vh;overflow:auto}
 .imgList li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line,#e6e3ef);font-size:13px}
+
+.blkRange { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
+.blkRange input { width: 76px; }

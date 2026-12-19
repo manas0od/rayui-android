@@ -941,6 +941,100 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     m.frames.sort((a, b) => a.t - b.t);
     if (!m.fps) m.fps = 12;
   }
+  // ---------- scroll and drag blocks ----------
+  // Moves one element's animation to a progress value (0 = start, 1 = end) by pausing it at a negative delay.
+  // Trigger mode plays the whole animation forward or back when the value passes "from".
+  // Follow mode puts the animation at the value's place between "from" and "to".
+  // This same function is copied into the exported page, so both behave the same.
+  function rayScrubEngine() {
+    var cfgs = new Map(), states = new Map();
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+    function paint(c, p) { c.el.style.animationDelay = (-clamp01(p) * c.dur) + "s"; }
+    function arm(c) {
+      c.el.style.transformBox = "fill-box"; c.el.style.transformOrigin = "center";
+      c.el.style.animation = "uf-k" + c.id + " " + c.dur + "s " + c.ease + " 0s 1 both paused";
+      paint(c, states.get(c.key).p);
+    }
+    function sync(list) {
+      cfgs = new Map();
+      list.forEach(function (c) {
+        cfgs.set(c.key, c);
+        if (!states.has(c.key)) states.set(c.key, { p: 0, target: 0, raf: 0 });
+        arm(c);
+        c.el._rayKey = c.key;
+        if (c.on === "drag" && !c.el._rayDrag) {
+          c.el._rayDrag = true;
+          c.el.addEventListener("pointerdown", function (e) {
+            var sx = e.clientX, sy = e.clientY;
+            var move = function (ev) { drive(c.el._rayKey, Math.hypot(ev.clientX - sx, ev.clientY - sy)); };
+            var up = function () { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); };
+            document.addEventListener("pointermove", move);
+            document.addEventListener("pointerup", up);
+          });
+        }
+      });
+    }
+    function run(key, target) {
+      var s = states.get(key);
+      s.target = target;
+      if (s.raf) return;
+      var last = performance.now();
+      var step = function (now) {
+        var c = cfgs.get(key);
+        if (!c) { s.raf = 0; return; }
+        var dt = (now - last) / 1000; last = now;
+        if (s.p < s.target) s.p = Math.min(s.target, s.p + dt / c.dur);
+        else s.p = Math.max(s.target, s.p - dt / c.dur);
+        paint(c, s.p);
+        s.raf = s.p !== s.target ? requestAnimationFrame(step) : 0;
+      };
+      s.raf = requestAnimationFrame(step);
+    }
+    function drive(key, v) {
+      var c = cfgs.get(key), s = states.get(key);
+      if (!c || !s) return;
+      if (c.mode === "follow") {
+        if (s.raf) { cancelAnimationFrame(s.raf); s.raf = 0; }
+        s.p = clamp01((v - c.from) / ((c.to - c.from) || 1));
+        paint(c, s.p);
+        return;
+      }
+      run(key, v > c.from ? 1 : 0);
+    }
+    function clear() {
+      cfgs.forEach(function (c) { c.el.style.animation = ""; c.el.style.animationDelay = ""; });
+      states.forEach(function (s) { if (s.raf) cancelAnimationFrame(s.raf); });
+      cfgs = new Map(); states = new Map();
+    }
+    return { sync: sync, drive: drive, clear: clear };
+  }
+  let scrubber = null;
+  function scrubList() {
+    const list = [];
+    state.screens.forEach((sc) => sc.objects.forEach((o) => {
+      if (!hasMotion(o)) return;
+      (o.triggers || []).forEach((t) => {
+        if (t.on !== "scroll" && t.on !== "drag") return;
+        const el = nodeOf(o.id); if (!el) return;
+        list.push({ key: String(o.id), id: o.id, el, on: t.on, mode: t.mode || "trigger", from: Number(t.from) || 0, to: Number(t.to) || 0, dur: Math.max(0.1, o.motion.dur), ease: o.motion.ease || "linear" });
+      });
+    }));
+    return list;
+  }
+  function scrubStart() {
+    if (!scrubber) scrubber = rayScrubEngine();
+    const list = scrubList();
+    scrubber.sync(list);
+    list.forEach((c) => { if (c.on === "scroll") scrubber.drive(c.key, state.scroll || 0); });
+  }
+  function scrubStop() { if (scrubber) { scrubber.clear(); scrubber = null; } }
+  // What the exported page needs to run one element's scroll or drag block.
+  function scrubSpec(o) {
+    const t = (o.triggers || []).find((x) => x.on === "scroll" || x.on === "drag");
+    if (!t || !hasMotion(o)) return null;
+    return { on: t.on, mode: t.mode || "trigger", from: Number(t.from) || 0, to: Number(t.to) || 0, dur: Math.max(0.1, o.motion.dur), ease: o.motion.ease || "linear" };
+  }
+
   function playAnim(id) { // used by Play-mode blocks and the editor preview; returns how long it runs (ms, 0 = endless)
     const o = state.objects.find((q) => q.id === id), node = nodeOf(id);
     if (!hasMotion(o) || !node) return 0;
@@ -1578,6 +1672,7 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     const g = document.getElementById("scrollG");
     if (g) g.setAttribute("transform", `translate(0 ${-state.scroll})`);
     if (live.size) layoutModels();
+    if (state.preview) scrubStart();
   }
 
 
@@ -1722,7 +1817,13 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   function selectInRect(a, b) {
     const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
     if (x2 - x1 < 2 && y2 - y1 < 2) return;
-    const hit = (list) => list.filter((o) => { if (o.parentId) return false; const q = bbox(o); return q.x < x2 && q.x + q.w > x1 && q.y < y2 && q.y + q.h > y1; });
+    const hit = (list) => list.filter((o) => {
+      if (o.parentId) return false;
+      const q = bbox(o);
+      // A screen frame is picked only when the box fully encloses it, so a small box never selects a whole screen.
+      if (o.type === "frame") return q.x >= x1 && q.x + q.w <= x2 && q.y >= y1 && q.y + q.h <= y2;
+      return q.x < x2 && q.x + q.w > x1 && q.y < y2 && q.y + q.h > y1;
+    });
     let list = hit(state.objects);
     if (!list.length) {
       const other = state.screens.find((s) => s.id !== state.activeScreen && hit(s.objects).length);
@@ -1801,6 +1902,8 @@ Exports that use these fonts link them from Google Fonts at view time.`;
 
   function duplicateSelected() {
     const ids = (state.selectedIds || []).length ? state.selectedIds.slice() : (state.selectedId != null ? [state.selectedId] : []);
+    // A selected screen frame means "duplicate this screen": copy the whole screen, not a frame inside it.
+    if (state.objects.some((o) => o.type === "frame" && !o.parentId && ids.includes(o.id))) { dupScreen(); return; }
     const picked = ids.map((id) => state.objects.find((q) => q.id === id)).filter(Boolean);
     const roots = picked.filter((o) => !(o.parentId && ids.includes(o.parentId)));
     if (!roots.length) return;
@@ -2790,16 +2893,23 @@ Exports that use these fonts link them from Google Fonts at view time.`;
     sc.name = v.trim().slice(0, 24) || sc.name;
     render(); scheduleSave();
   }
-  function dupScreen() {
-    syncActive();
-    const sc = curScreen(); if (!sc) return;
+  // A copy of a whole screen, placed to the right of every screen so it can be grabbed and moved.
+  function copyScreen(sc) {
     const map = new Map(), objects = clone(sc.objects);
     objects.forEach((o) => { const n = nextId++; map.set(o.id, n); o.id = n; });
     objects.forEach((o) => {
       if (o.parentId != null && map.has(o.parentId)) o.parentId = map.get(o.parentId);
       (o.triggers || []).forEach((t) => { if (t.act !== "goto" && map.has(Number(t.target))) t.target = typeof t.target === "number" ? map.get(t.target) : String(map.get(Number(t.target))); });
     });
-    const copy = { id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: (sc.name + " copy").slice(0, 24), objects };
+    const others = state.screens.flatMap((s) => s.objects.filter((o) => !o.parentId));
+    const span = imgBounds(others), nb = imgBounds(objects.filter((o) => !o.parentId));
+    if (span && nb) objects.forEach((o) => shiftObj(o, span.x + span.w + 120 - nb.x, span.y - nb.y));
+    return { id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: (sc.name + " copy").slice(0, 24), objects };
+  }
+  function dupScreen() {
+    syncActive();
+    const sc = curScreen(); if (!sc) return;
+    const copy = copyScreen(sc);
     state.screens.splice(state.screens.indexOf(sc) + 1, 0, copy);
     switchScreen(copy.id); scheduleSave();
   }
@@ -3785,7 +3895,8 @@ Exports that use these fonts link them from Google Fonts at view time.`;
   function tagNode(html, o) {
     const attrs = ` id="e${o.id}"` + (o.startHidden ? ` class="uf-h"` : "") + (o.name ? ` data-nm="${esc(o.name)}"` : "") +
       (hasMotion(o) ? ` data-play="${motionRunCSS(o)}" data-dur="${playsForever(o.motion) ? 0 : o.motion.dur + (o.motion.delay || 0)}"` : "") +
-      (o.triggers && o.triggers.length ? ` data-tr="${esc(JSON.stringify(o.triggers))}"` : "");
+      (o.triggers && o.triggers.length ? ` data-tr="${esc(JSON.stringify(o.triggers))}"` : "") +
+      (scrubSpec(o) ? ` data-scrub="${esc(JSON.stringify(scrubSpec(o)))}"` : "");
     return html.replace(/^<([a-zA-Z][a-zA-Z0-9-]*)/, (m, t) => `<${t}${attrs}`);
   }
 
@@ -3998,7 +4109,7 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
     function bind(el) {
       var list = JSON.parse(el.getAttribute('data-tr'));
       var isSwipe = function (b) { return (b.on || '').indexOf('swipe') === 0; };
-      var click = list.filter(function (b) { return b.on !== 'hover' && b.on !== 'load' && !isSwipe(b); });
+      var click = list.filter(function (b) { return b.on !== 'hover' && b.on !== 'load' && b.on !== 'scroll' && b.on !== 'drag' && !isSwipe(b); });
       var load = list.filter(function (b) { return b.on === 'load'; });
       if (load.length) el._ufl = load;
       var hover = list.filter(function (b) { return b.on === 'hover'; });
@@ -4027,6 +4138,20 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
     }
     var nodes = document.querySelectorAll('[data-tr]');
     for (var n = 0; n < nodes.length; n++) bind(nodes[n]);
+    // Scroll and drag blocks: the same engine as the editor preview.
+    var scrubber = (${rayScrubEngine.toString()})();
+    var scrubItems = [];
+    var scrubNodes = document.querySelectorAll('[data-scrub]');
+    for (var q = 0; q < scrubNodes.length; q++) {
+      var nd = scrubNodes[q], sp = JSON.parse(nd.getAttribute('data-scrub'));
+      scrubItems.push({ key: nd.id, id: Number(nd.id.slice(1)), el: nd, on: sp.on, mode: sp.mode, from: sp.from, to: sp.to, dur: sp.dur, ease: sp.ease, screen: nd.closest('.uf-screen') });
+    }
+    scrubber.sync(scrubItems);
+    scrubItems.forEach(function (it) {
+      if (it.on !== 'scroll' || !it.screen) return;
+      it.screen.addEventListener('scroll', function () { scrubber.drive(it.key, it.screen.scrollTop); });
+      scrubber.drive(it.key, it.screen.scrollTop);
+    });
     var firstScreen = document.querySelector('.uf-screen.on');
     if (firstScreen) runLoad(firstScreen);
   })();
@@ -4049,6 +4174,7 @@ ${fontLink(all)}${all.some((q) => q.type === "model") ? '  <script type="module"
     if (!state.preview) clearModels();
     world.dataset.pv = "0"; // force a rebuild so animations start from the beginning
     render();
+    if (state.preview) scrubStart(); else scrubStop();
     if (state.preview) runLoadBlocks();
   }
 

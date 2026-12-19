@@ -35,7 +35,7 @@
   const HATS = [
     ["click", "When tapped"], ["load", "When screen opens"], ["swipe-left", "When swiped left"],
     ["swipe-right", "When swiped right"], ["swipe-up", "When swiped up"], ["swipe-down", "When swiped down"],
-    ["hover", "When hovered"],
+    ["hover", "When hovered"], ["scroll", "When scrolled"], ["drag", "When dragged"],
   ];
   // Block kinds: c = colour group, p = the one setting the block has (target element, screen, seconds)
   const BLOCKS = {
@@ -573,12 +573,13 @@
     const s = screenList().find((x) => String(x.id) === String(v));
     return s ? s.id : null;
   }
+  function rangeOf(b, on) { return on === "scroll" || on === "drag" ? { mode: b.mode || "trigger", from: Number(b.from) || 0, to: Number(b.to) || 0 } : {}; }
   function toTrigger(b, on) {
     const base = { on };
     const tgt = b.target === undefined || b.target === "" ? null : Number(b.target);
     switch (b.k) {
-      case "play": return tgt == null ? null : { ...base, act: "play", target: tgt };
-      case "playwait": return tgt == null ? null : { ...base, act: "play", target: tgt, await: true };
+      case "play": return tgt == null ? null : { ...base, act: "play", target: tgt, ...rangeOf(b, on) };
+      case "playwait": return tgt == null ? null : { ...base, act: "play", target: tgt, await: true, ...rangeOf(b, on) };
       case "show": case "hide": case "toggle": return tgt == null ? null : { ...base, act: b.k, target: tgt };
       case "wait": return { ...base, act: "wait", secs: Math.max(0, Number(b.secs) || 0) };
       case "goto": { const sid = screenIdOf(b.target); return sid == null ? null : { ...base, act: "goto", target: sid, ...R.FLOW_DEFAULT }; }
@@ -604,6 +605,7 @@
     if (p === "target") b.target = o ? o.id : "";
     if (p === "screen") b.target = screenList()[0] ? screenList()[0].id : "";
     if (p === "secs") b.secs = 1;
+    if (k === "play" || k === "playwait") { b.mode = "trigger"; b.from = 0; b.to = 300; }
     return b;
   }
   function insertFromPalette(id, si, bi) {
@@ -791,10 +793,22 @@
       <div class="apGraphGrid"><div>${curveEditor(seg)}${nums}</div><div class="apPresets">${presets}</div></div>
       <div class="apTools"><button data-ap="previewseg">▶ Preview this part</button></div>`;
   }
-  function blockCard(b, si, bi) {
+  // Mode and range for a Play block under a scroll or drag hat.
+  function rangeControls(b, si, bi, on) {
+    const unit = on === "scroll" ? "scroll px" : "drag px";
+    const mode = b.mode || "trigger";
+    const at = `data-si="${si}" data-bi="${bi}"`;
+    return `<span class="blkRange"><select data-bp="mode" ${at}><option value="trigger"${mode === "trigger" ? " selected" : ""}>Trigger: play fully</option><option value="follow"${mode === "follow" ? " selected" : ""}>Follow ${on === "scroll" ? "scroll" : "drag"}</option></select>` +
+      `<label>from <input type="number" min="0" step="1" value="${b.from || 0}" data-bp="from" ${at}></label>` +
+      (mode === "follow" ? ` <label>to <input type="number" min="0" step="1" value="${b.to || 0}" data-bp="to" ${at}></label>` : "") +
+      ` <span class="muted">${unit}</span></span>`;
+  }
+  function blockCard(b, si, bi, on) {
     const d = BLOCKS[b.k];
     if (!d) return "";
     let ctrl = "";
+    const ranged = (b.k === "play" || b.k === "playwait") && (on === "scroll" || on === "drag");
+    const extra = ranged ? rangeControls(b, si, bi, on) : "";
     if (d.p === "target") {
       ctrl = `<select data-bp="target" data-si="${si}" data-bi="${bi}">${objs().map((x) => `<option value="${x.id}"${String(b.target) === String(x.id) ? " selected" : ""}>${esc(nameOf(x))}${R.hasMotion(x) ? "" : " (no animation)"}</option>`).join("")}</select>`;
     } else if (d.p === "screen") {
@@ -802,7 +816,7 @@
     } else if (d.p === "secs") {
       ctrl = `<input type="number" min="0" step="0.1" value="${b.secs}" data-bp="secs" data-si="${si}" data-bi="${bi}" aria-label="seconds"> s`;
     }
-    return `<div class="blkCard cat-${d.c}" data-blk="${si}:${bi}"><span class="blkName">${d.label}</span>${ctrl}<span class="blkBtns"><button data-bup="${si}:${bi}" aria-label="Move up">↑</button><button data-bdown="${si}:${bi}" aria-label="Move down">↓</button><button data-bdel="${si}:${bi}" aria-label="Delete block">✕</button></span></div>`;
+    return `<div class="blkCard cat-${d.c}" data-blk="${si}:${bi}"><span class="blkName">${d.label}</span>${ctrl}${extra}<span class="blkBtns"><button data-bup="${si}:${bi}" aria-label="Move up">↑</button><button data-bdown="${si}:${bi}" aria-label="Move down">↓</button><button data-bdel="${si}:${bi}" aria-label="Delete block">✕</button></span></div>`;
   }
   function blocksHTML() {
     let h = chipRow();
@@ -814,7 +828,7 @@
     }
     o.scripts.forEach((sc, si) => {
       h += `<div class="blkScript" data-script="${si}"><div class="blkHat"><select data-hat="${si}" aria-label="Start when">${HATS.map(([k, l]) => `<option value="${k}"${sc.on === k ? " selected" : ""}>${l}</option>`).join("")}</select><button class="apBtn" style="height:34px;min-width:0;padding:0 8px" data-delscript="${si}">Delete</button></div>`;
-      h += sc.blocks.map((b, bi) => blockCard(b, si, bi)).join("");
+      h += sc.blocks.map((b, bi) => blockCard(b, si, bi, sc.on)).join("");
       h += `<p class="apHint" style="margin:2px 0 0 14px">${sc.blocks.length ? "Drop more blocks here" : "Drop blocks here"}</p></div>`;
     });
     h += '<div class="blkGroup">Blocks: tap, or drag into a script</div>';
@@ -1035,9 +1049,12 @@
       const b = o.scripts[Number(t.dataset.si)].blocks[Number(t.dataset.bi)];
       if (!b) return;
       R.pushHistory();
-      if (t.dataset.bp === "secs") b.secs = Math.max(0, Number(t.value) || 0);
+      const bp = t.dataset.bp;
+      if (bp === "secs") b.secs = Math.max(0, Number(t.value) || 0);
+      else if (bp === "from" || bp === "to") b[bp] = Math.max(0, Number(t.value) || 0);
+      else if (bp === "mode") b.mode = t.value;
       else b.target = t.value;
-      compile(o); touch(); return;
+      compile(o); touch(); if (bp === "mode") draw(); return;
     }
   }
 
